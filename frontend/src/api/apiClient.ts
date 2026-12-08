@@ -26,14 +26,24 @@ import { fixtures as mockBackend, runtimeKind } from '#music-runtime';
 
 const MAX_ARTWORK_BYTES = 768 * 1024;
 
-function bootstrapSessionToken(): string | null {
-  const token = extractTokenFromHash(window.location.hash);
-  if (token) window.history.replaceState(null, '', window.location.pathname);
-  return token;
+let sessionToken: string | null = null;
+let sessionExpired = false;
+
+function bootstrapSessionToken() {
+  const { hash, hostname, pathname, protocol } = window.location;
+  const token = extractTokenFromHash(hash);
+  if (!token) return;
+  window.history.replaceState(null, '', pathname);
+  if (protocol !== 'http:' || (hostname !== '127.0.0.1' && hostname !== 'localhost')) return;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return;
+  sessionToken = token;
+  sessionExpired = false;
 }
 
-let sessionToken = runtimeKind === 'native' && typeof window !== 'undefined' ? bootstrapSessionToken() : null;
-export const isMockMode = runtimeKind === 'demo';
+if (runtimeKind === 'native' && typeof window !== 'undefined') {
+  bootstrapSessionToken();
+  window.addEventListener('hashchange', bootstrapSessionToken);
+}
 
 const artworkCache = new Map<string, Promise<string | null>>();
 
@@ -84,10 +94,13 @@ function liveRequest<T>(path: string, body?: Record<string, unknown>): Promise<T
 
 async function sendRequest<T>(path: string, body?: Record<string, unknown>): Promise<T> {
   if (!sessionToken) {
-    throw new Error('Open Holochain Music from the desktop launcher to connect to your local session.');
+    throw new Error(sessionExpired
+      ? 'This session has expired. Open Holochain Music from the desktop launcher again.'
+      : 'Open Holochain Music from the desktop launcher to connect to your local session.');
   }
+  const token = sessionToken;
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${sessionToken}`,
+    Authorization: `Bearer ${token}`,
   };
   const init: RequestInit = {
     method: body === undefined ? 'GET' : 'POST',
@@ -102,7 +115,10 @@ async function sendRequest<T>(path: string, body?: Record<string, unknown>): Pro
   const response = await fetch(path, { ...init, redirect: 'error', mode: 'same-origin',
     signal: AbortSignal.timeout(30_000) });
   if (response.status === 401) {
-    sessionToken = null;
+    if (sessionToken === token) {
+      sessionToken = null;
+      sessionExpired = true;
+    }
     throw new Error('This session has expired. Open Holochain Music from the desktop launcher again.');
   }
   const data: unknown = await response.json().catch(() => null);

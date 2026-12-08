@@ -18,7 +18,6 @@ try {
   });
   await page.goto(base + '/react/');
   await page.getByRole('alert').filter({ hasText: 'desktop launcher' }).waitFor();
-  await page.goto("about:blank");
   await page.goto(url);
   await page.getByRole('button', { name: 'Your Library', exact: true }).click();
   await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
