@@ -1,0 +1,41 @@
+name: Unified frontend
+
+on:
+  pull_request:
+    paths:
+      - frontend/**
+      - holochain_music/server.py
+      - holochain_music/react_assets.py
+      - holochain_music/cli.py
+      - tests/test_react_static.py
+      - .github/workflows/unified-frontend.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          npm run build:demo
+      - run: python -m unittest discover -s tests -p 'test_react_static.py'
+      - working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - run: PYTHONPATH=tests:. python frontend/tests/native-smoke.py

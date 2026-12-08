@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from .app import AppError, MusicApp, USER_ERRORS
 from .artwork import ALBUM_ID, ArtworkError
+from .react_assets import react_static
 
 MAX_BODY = 16 * 1024
 UI = Path(__file__).with_name("ui")
@@ -150,6 +151,7 @@ def routes(app: MusicApp) -> dict:
 
 def make_handler(app: MusicApp, token: str, *, port: int):
     table = routes(app)
+    react_assets = react_static(UI)
     hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
     origins = (None, f"http://127.0.0.1:{port}", f"http://localhost:{port}")
 
@@ -177,9 +179,17 @@ def make_handler(app: MusicApp, token: str, *, port: int):
             path = urlsplit(self.path)
             if path.query or path.fragment:
                 return self._send({"error": "unexpected query"}, 400)
+            asset = None
             if method == "GET" and path.path in STATIC:
-                name, kind = STATIC[path.path]
-                content = (UI / name).read_bytes()
+                asset = STATIC[path.path]
+            elif method == "GET":
+                asset = react_assets.get(path.path)
+            if asset is not None:
+                name, kind = asset
+                try:
+                    content = (UI / name).read_bytes()
+                except OSError:
+                    return self._send({"error": "not found"}, 404)
                 self._headers(200, kind, len(content))
                 return self.wfile.write(content)
             if not path.path.startswith("/api/"):
