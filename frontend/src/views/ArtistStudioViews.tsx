@@ -548,7 +548,7 @@ export function ArtistStudioWorkspace({
                     {req.granted ? (
                       <span className="hm-footnote-status is-verified">
                         <Check size={14} aria-hidden="true" />
-                        <span>Access delivered</span>
+                        <span>Access approved</span>
                       </span>
                     ) : (
                       <>

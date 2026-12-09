@@ -7,6 +7,11 @@ on:
       - holochain_music/server.py
       - holochain_music/react_assets.py
       - holochain_music/cli.py
+      - music-dna/**
+      - dna/**
+      - music-e2e/**
+      - crates/moq-music/**
+      - tests/test_v1_e2e_flow.py
       - tests/test_react_static.py
       - .github/workflows/unified-frontend.yml
   workflow_dispatch:
@@ -41,3 +46,59 @@ jobs:
       - working-directory: frontend
         run: npx playwright install --with-deps chromium
       - run: PYTHONPATH=tests:. python frontend/tests/native-smoke.py
+
+  native-network:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify pinned Holochain Linux binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/hm-bin"
+          for tool in hc holochain lair-keystore kitsune2-bootstrap-srv; do
+            gh release download holochain-0.7.0 -R holochain/holochain \
+              -p "$tool-x86_64-unknown-linux-gnu" -D "$RUNNER_TEMP/hm-bin"
+          done
+          (cd "$RUNNER_TEMP/hm-bin" && sha256sum -c "$GITHUB_WORKSPACE/frontend/tests/fixtures/holochain-0.7.0-linux.sha256")
+          for tool in hc holochain lair-keystore kitsune2-bootstrap-srv; do
+            install -m 0755 "$RUNNER_TEMP/hm-bin/$tool-x86_64-unknown-linux-gnu" "$RUNNER_TEMP/hm-bin/$tool"
+          done
+          echo "$RUNNER_TEMP/hm-bin" >> "$GITHUB_PATH"
+      - name: Build the Music hApp and native binaries
+        run: |
+          (cd music-dna && cargo build --locked --release --target wasm32-unknown-unknown && hc dna pack workdir)
+          (cd dna && cargo build --locked --release --target wasm32-unknown-unknown && hc dna pack workdir)
+          cp music-dna/workdir/music_catalogue.dna dna/workdir/music_storage.dna integration/workdir/
+          hc app pack integration/workdir
+          sha256sum integration/workdir/holochain_music.happ
+          cargo build --locked --release --manifest-path music-e2e/Cargo.toml --bin music_app_bridge
+          cargo build --locked --release --manifest-path crates/moq-music/Cargo.toml
+      - run: python -m pip install -e .
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Native artist and listener through React
+        env:
+          PYTHONPATH: 'tests:.'
+          HOLOCHAIN_MUSIC_E2E: '1'
+          HOLOCHAIN_MUSIC_HAPP: ${{ github.workspace }}/integration/workdir/holochain_music.happ
+          HOLOCHAIN_MUSIC_BRIDGE_BIN: ${{ github.workspace }}/music-e2e/target/release/music_app_bridge
+          HOLOCHAIN_MOQ_BIN: ${{ github.workspace }}/crates/moq-music/target/release/holochain-music-moq
+        run: python frontend/tests/native-network.py

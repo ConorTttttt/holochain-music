@@ -84,3 +84,20 @@ Media Core main is CORE-001. Open #2, #3, #8 and #9 contain CORE-002 manifest/re
 1. Build pinned Music network binaries and run the real native listener/artist flow through React. Add a platform file picker without introducing arbitrary filesystem or upload routes.
 2. Stack on PR #59 and expose a typed presentation adapter over HWC state, catalogue, verified grant metadata and TrackPlayer. Run the original acceptance harness through React and retain its negative controls.
 3. Build clean Linux and Windows packages with compiled assets, run existing upgrade tests and add an explicit installer choice before making React the default.
+
+## Round 2 native network acceptance
+
+PR #60 starts this round at `a98f8052105d549cd4fd66e42be958351c516cea`. The native base is still `a3bd1e63a83ca1cdeb799016dd987f3f7d5cdc50`. The presentation contracts in `frontend/src/api/services.ts` describe runtime state, library, catalogue, playback, artist, access, storage and settings operations independently of HTTP transport.
+
+The `native-network` CI job builds the existing locked catalogue and storage zomes, packs the native Music hApp with hc 0.7.0 and builds both existing native binaries. It verifies all four upstream Linux Holochain tools against the checksums from PR #59. Its Playwright driver uses existing native Music fixtures with two independent running conductors and authenticates with each loopback server. It publishes a generated WAV using Artist Studio. It discovers the track, verifies refusal before access, and exercises the real request and approval controls. The test asserts that playback processes PCM and that the exported offline WAV matches the canonical WAV byte for byte. A screenshot can be written through `HM_SCREENSHOTS`.
+
+Run after building the frontend and installing the pinned Holochain tools, bridge, MoQ host and matching hApp:
+
+```sh
+PYTHONPATH=tests:. HOLOCHAIN_MUSIC_E2E=1 HM_CHROMIUM_PATH=/usr/bin/chromium \
+  python frontend/tests/native-network.py
+```
+
+### Windows regression investigation
+
+The [reported Windows run](https://github.com/ConorTttttt/holochain-music/actions/runs/48181644227/job/147887238635) passed the catalogue/profile checkpoint but timed out during host resolution with `ResolveError('no owner-manifest key binding for agent')`. The flow stops before the first access request. It uses the native classes directly and never starts the loopback UI. The [prior React-head run](https://github.com/ConorTttttt/holochain-music/actions/runs/48181563594/job/147886421617) failed at catalogue/profile propagation; the [intervening head](https://github.com/ConorTttttt/holochain-music/actions/runs/48181262391) passed Windows and the installer. The [exact main baseline](https://github.com/ConorTttttt/holochain-music/actions/runs/44165311527) passed its two-conductor job and failed the installed smoke test later on grant import. These are separate intermittent checkpoints. The current evidence places the reported failure in the existing native propagation path; it does not establish why that DHT binding was missing. No assertion, timeout or key verification rule was changed. NSIS and install checks were skipped on the reported failing run.

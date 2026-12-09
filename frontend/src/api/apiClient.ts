@@ -22,6 +22,7 @@ import type {
 } from '../types/api';
 import { extractTokenFromHash, isValidAlbumId } from '../utils/musicLogic';
 import { createPlaybackLane } from './playback';
+import type { MusicServices } from './services';
 import { fixtures as mockBackend, runtimeKind } from '#music-runtime';
 
 const MAX_ARTWORK_BYTES = 768 * 1024;
@@ -195,7 +196,7 @@ export async function getArtworkObjectUrl(albumId: string | null | undefined): P
   return task;
 }
 
-export const apiClient = {
+export const apiClient: MusicServices = {
   // Read & State
   getState: (): Promise<AppStateResponse> =>
     mockBackend ? Promise.resolve(mockBackend.getState()) : liveRequest<AppStateResponse>('/api/state'),
