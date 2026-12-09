@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { useState } from 'react';
 import { Check, ChevronRight, Copy, KeyRound, Play, Upload } from 'lucide-react';
 import type {
@@ -52,7 +53,7 @@ export function ArtistsGridView({
             Publish your artist profile and first release from Artist Studio.
           </p>
           <div className="hm-empty-actions">
-            <button type="button" className="hm-btn is-primary" onClick={onGoPublish}>
+            <button type="button" className="hm-btn is-primary" onClick={onGoPublish} hidden={!supports('publishing')}>
               <Upload size={14} aria-hidden="true" />
               <span>Open Artist Studio</span>
             </button>

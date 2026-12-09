@@ -24,6 +24,8 @@ let volume = 1;
 let statusError: string | null = null;
 const runPlayback = createPlaybackLane();
 const tracks = new Map<string, CatalogueTrack>();
+const libraryLookups = new Map<string, number>();
+let hydrating: Promise<unknown> | undefined;
 const history = new Map<string, { key: string; title: string; artist_name: string; played_at: number }>();
 
 function initialise() {
@@ -197,10 +199,23 @@ export const serviceOverride: MusicServices = {
     return next ? play(next) : snapshot();
   }),
   async getLibrary() {
-    const { hc, grants, requests } = await initialise();
+    const { hc, catalogue, grants, requests } = await initialise();
     if (!hc.agent) return { tracks: [] };
-    const summaries = new Map<string, { kind: LibraryTrack['grant_kind']; expires: number | null }>((await grants.list(hc.agent)).map(grant => [grant.file_id,
-      { kind: grant.kind, expires: grant.expires_at }]));
+    const saved = await grants.list(hc.agent);
+    if (String(hc.state) === State.READY) {
+      const missing = [...new Set<string>(saved.filter(grant => !tracks.has(grant.file_id))
+        .map(grant => grant.owner_agent))].filter(owner =>
+          Date.now() - (libraryLookups.get(owner) ?? 0) > 60_000).slice(0, 4);
+      if (!hydrating && missing.length) {
+        for (const owner of missing) libraryLookups.set(owner, Date.now());
+        while (libraryLookups.size > 256) libraryLookups.delete(libraryLookups.keys().next().value!);
+        hydrating = Promise.allSettled(missing.map(async owner => remember(await catalogue.artistTracks(owner))))
+          .finally(() => { hydrating = undefined; });
+      }
+      await hydrating;
+    }
+    const summaries = new Map<string, { kind: LibraryTrack['grant_kind']; expires: number | null }>(
+      saved.map(grant => [grant.file_id, { kind: grant.kind, expires: grant.expires_at }]));
     const rows: LibraryTrack[] = [];
     for (const track of tracks.values()) {
       const grant = summaries.get(track.file_id);
@@ -249,6 +264,6 @@ export const serviceOverride: MusicServices = {
 };
 
 window.addEventListener('pagehide', () => {
-  void runtime?.then(({ hc }) => hc.stop());
-  void stop();
+  void runtime?.then(({ hc }) => hc.stop()).catch(() => {});
+  void stop().catch(() => {});
 });

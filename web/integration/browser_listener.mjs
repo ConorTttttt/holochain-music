@@ -200,7 +200,9 @@ async function reactInterop(a, otherAgent) {
       }));
       assert.equal(stats.frames, stats.rendered);
       assert.ok(stats.frames > 0);
-      assert.equal(stats.verifiedChunks, expected.chunk_plain_sha256.length);
+      // The player verifies chunk zero once for the WAV header, then streams
+      // all chunks, including chunk zero, through the ordinary decode path.
+      assert.equal(stats.verifiedChunks, expected.chunk_plain_sha256.length + 1);
       return stats;
     });
     await check('R5 React reconnects with a persisted verified licence and supports pause, resume and seek', async () => {

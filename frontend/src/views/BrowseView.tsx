@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { useMemo, useState } from 'react';
 import { KeyRound, Play, Upload } from 'lucide-react';
 import type {
@@ -117,7 +118,7 @@ export function BrowseView({
             Check for access updates or publish your own lossless release from Artist Studio.
           </p>
           <div className="hm-empty-actions">
-            <button type="button" className="hm-btn is-primary" onClick={onGoPublish}>
+            <button type="button" className="hm-btn is-primary" onClick={onGoPublish} hidden={!supports('publishing')}>
               <Upload size={14} aria-hidden="true" />
               <span>Publish a release</span>
             </button>
