@@ -22,4 +22,6 @@ include = ["holochain_storage*", "music_catalogue*", "holochain_music*"]
 
 [tool.setuptools.package-data]
 music_catalogue = ["ui/*.html", "ui/*.css", "ui/*.js"]
-holochain_music = ["ui/*.html", "ui/*.css", "ui/*.js", "ui/*.svg", "ui/fonts/*.woff2", "ui/fonts/*.txt"]
+holochain_music = ["ui/*.html", "ui/*.css", "ui/*.js", "ui/*.svg", "ui/fonts/*.woff2", "ui/fonts/*.txt",
+                   "ui/react/index.html", "ui/react/assets-manifest.json",
+                   "ui/react/assets/*.js", "ui/react/assets/*.css"]

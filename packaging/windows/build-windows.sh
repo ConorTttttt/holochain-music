@@ -87,9 +87,10 @@ find "$pa" -mindepth 1 ! -name libportaudio64bit.dll ! -name README.md -exec rm 
 
 # --- application ------------------------------------------------------------
 for pkg in holochain_music music_catalogue holochain_storage; do
-  (cd "$repo" && find "$pkg" -type f \( -name '*.py' -o -path '*/ui/*' \) ! -path '*__pycache__*' | sort) |
+  (cd "$repo" && find "$pkg" -type f \( -name '*.py' -o -path '*/ui/*' \) ! -path '*__pycache__*' ! -path '*/ui/react/*' | sort) |
     while read -r f; do install -D -m 0644 "$repo/$f" "$root/python/$f"; done
 done
+PYTHONPATH="$repo" python3 "$repo/packaging/stage-react.py" "$repo/holochain_music/ui" "$root/python/holochain_music/ui"
 install -m 0644 "$repo/integration/workdir/holochain_music.happ" "$root/holochain_music.happ"
 
 # --- launchers and icon -----------------------------------------------------

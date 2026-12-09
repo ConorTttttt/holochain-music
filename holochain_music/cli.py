@@ -42,10 +42,20 @@ def _open_browser(url: str) -> None:
     webbrowser.open(url)
 
 
+def _react_url(url: str) -> str:
+    from urllib.parse import urlsplit, urlunsplit
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(path="/react/"))
+
+
 def cmd_start(args) -> int:
     from .app import AlreadyRunning, MusicApp
     from .library import _atomic_json
-    from .server import serve
+    from .server import UI, react_static, serve
+    use_react = getattr(args, "react", False)
+    if use_react and not react_static(UI):
+        print("React assets are unavailable. Build the frontend before using --react.", file=sys.stderr)
+        return 1
     app = MusicApp()
     if args.audio:
         app.save_settings(audio_backend=args.audio)
@@ -58,7 +68,7 @@ def cmd_start(args) -> int:
         # re-opens the running instance instead of failing silently.
         session = _read_session(app.paths)
         if session and not args.no_browser:
-            _open_browser(session["url"])
+            _open_browser(_react_url(session["url"]) if use_react else session["url"])
             print("Holochain Music is already running; opened it in your browser.", flush=True)
             return 0
         print(exc, file=sys.stderr)
@@ -75,9 +85,14 @@ def cmd_start(args) -> int:
     audio_log.setLevel(logging.INFO)
     print("Status:", app.status_message, flush=True)
     server, url = serve(app, port=args.port)
+    if use_react:
+        url = _react_url(url)
     _atomic_json(app.paths.session_file, {"url": url, "pid": os.getpid(), "version": __version__})
-    print("Open this private link in a browser on THIS computer (do not share it):", flush=True)
-    print(url, flush=True)
+    if use_react:
+        print("Use 'holochain-music open' to reopen this local session.", flush=True)
+    else:
+        print("Open this private link in a browser on THIS computer (do not share it):", flush=True)
+        print(url, flush=True)
     stop = app.shutdown_requested
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     if hasattr(signal, "SIGBREAK"):  # Windows console Ctrl+Break / window close
@@ -233,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("start", help="start the player (default)")
     s.add_argument("--offline", action="store_true", help="play your downloaded library without any network")
     s.add_argument("--no-browser", action="store_true")
+    s.add_argument("--react", action="store_true", help="open the compiled React interface")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--audio", choices=available_backends())
     s.set_defaults(func=cmd_start)
