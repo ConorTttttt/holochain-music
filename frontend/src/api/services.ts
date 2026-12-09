@@ -44,7 +44,7 @@ export interface AccessService {
 }
 
 export interface ArtistService {
-  saveArtistProfile(displayName: string, biography?: string): Promise<ArtistSummary>;
+  saveArtistProfile(displayName: string, biography?: string): Promise<{ action_hash: string | null }>;
   createAlbum(input: { title: string; release_date?: string; artwork_path?: string }): Promise<CreateAlbumResult>;
   getArtistAlbums(): Promise<{ albums: AlbumSummary[] }>;
   publishTrack(input: {

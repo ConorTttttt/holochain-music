@@ -27,7 +27,7 @@ import { Artwork } from './Artwork';
 interface AccessRequestModalProps {
   track: CatalogueTrack | null;
   onClose: () => void;
-  onSubmit: (trackKey: string, kind: AccessKind, note: string) => Promise<void>;
+  onSubmit: (trackKey: string, kind: AccessKind, note: string) => Promise<boolean>;
 }
 
 export function AccessRequestModal({ track, onClose, onSubmit }: AccessRequestModalProps) {
@@ -48,8 +48,7 @@ export function AccessRequestModal({ track, onClose, onSubmit }: AccessRequestMo
     e.preventDefault();
     setSubmitting(true);
     try {
-      await onSubmit(track.key, kind, note.trim());
-      onClose();
+      if (await onSubmit(track.key, kind, note.trim())) onClose();
     } finally {
       setSubmitting(false);
     }

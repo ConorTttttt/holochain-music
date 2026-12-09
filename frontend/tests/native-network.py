@@ -9,7 +9,7 @@ import threading
 from holochain_music.artist import normalise_wav
 from holochain_music.server import serve
 from test_v1_e2e_flow import EndToEndFlow, poll
-from test_v1_app_player import Recorder
+from test_v1_app_player import Recorder, wait_state
 from v1_fixtures import write_tone
 
 
@@ -64,9 +64,22 @@ def main():
         assert offline.library.playlists()[0]["name"] == "Favourites"
         assert offline.library.history()
         report["offline"] = offline.offline_readiness(file_id)["state"]
+        Recorder.instances = []
+        offline.player.play(file_id)
+        playback = wait_state(offline.player, {"finished", "error"}, 60)
+        assert (playback["state"], playback["source"]) == ("finished", "offline"), playback
+        pcm = expected.read_bytes()[44:]
+        assert Recorder.instances[-1].bytes == len(pcm)
+        assert Recorder.instances[-1].digest.hexdigest() == hashlib.sha256(pcm).hexdigest()
+        report["offline_pcm_bytes"] = len(pcm)
         export = offline.export_wav(file_id, fixture.base / "export.wav")
         assert export.read_bytes() == expected.read_bytes()
         report["canonical_wav_sha256"] = hashlib.sha256(export.read_bytes()).hexdigest()
+        removed = offline.remove_download(file_id)
+        assert removed["removed_bytes"] > 0
+        assert offline.library.meta(file_id)["grant_kind"] == "perpetual-personal"
+        assert offline.offline_readiness(file_id)["state"] != "ready"
+        report["removed_encrypted_bytes"] = removed["removed_bytes"]
         print(json.dumps(report, indent=2))
     finally:
         fixture.doCleanups()

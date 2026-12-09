@@ -12,6 +12,7 @@ export type PlayerLifecycleState =
 export type AccessKind = 'stream' | 'perpetual-personal';
 
 export type DownloadLifecycleState =
+  | 'idle'
   | 'downloading'
   | 'retrying'
   | 'unavailable'
@@ -81,11 +82,9 @@ export interface IdentityResponse {
   settings: AppSettings;
 }
 
-export interface DownloadProgress {
-  state: DownloadLifecycleState;
-  available_chunks: number;
-  total_chunks: number;
-}
+export type DownloadProgress =
+  | { state: 'complete'; available_chunks?: number; total_chunks?: number }
+  | { state: Exclude<DownloadLifecycleState, 'complete'>; available_chunks: number; total_chunks: number };
 
 export interface LibraryTrack {
   file_id: string;
@@ -203,6 +202,7 @@ export interface AccessRequestItem {
   granted: boolean;
   granted_kind?: AccessKind;
   requested_at?: number;
+  received_at?: number;
 }
 
 export type ViewId =

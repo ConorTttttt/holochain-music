@@ -531,7 +531,7 @@ export function ArtistStudioWorkspace({
                         className={`hm-request-badge${req.granted ? ' is-granted' : ' is-pending'}`}
                       >
                         {req.granted
-                          ? `Approved · ${req.granted_kind === 'stream' ? '24h Stream' : 'Permanent Access'}`
+                          ? `Approved · ${(req.granted_kind ?? req.kind) === 'stream' ? '24h Stream' : 'Permanent Access'}`
                           : req.kind === 'stream'
                             ? 'Requesting 24h Stream'
                             : 'Requesting Permanent Access'}

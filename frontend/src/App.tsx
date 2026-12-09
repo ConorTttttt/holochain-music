@@ -709,14 +709,23 @@ export default function App() {
     [libraryById, handlePlayFile, handleUpdateQueue, pushToast],
   );
 
+  const albumCatalogueTracks = useMemo(() => {
+    const tracks = new Map(catalogueTracks.map(track => [track.file_id, track]));
+    for (const track of [...searchResults, ...(artistDetail?.tracks ?? [])]) {
+      const album = artistDetail?.albums.find(row => row.album_id === track.album_id);
+      tracks.set(track.file_id, { ...track, album_title: album?.title ?? track.album_title ?? null });
+    }
+    return [...tracks.values()];
+  }, [artistDetail, catalogueTracks, searchResults]);
+
   const handlePlayAlbum = useCallback(
     (albumId: string) => {
-      const source = catalogueTracks.length > 0 ? catalogueTracks : library;
+      const source = albumCatalogueTracks.some(track => track.album_id === albumId) ? albumCatalogueTracks : library;
       const albumTracks = sortAlbumTracks(source.filter((t) => t.album_id === albumId));
       const ids = albumTracks.map((t) => t.file_id);
       void handlePlayTracks(ids, false);
     },
-    [catalogueTracks, library, handlePlayTracks],
+    [albumCatalogueTracks, library, handlePlayTracks],
   );
 
   const handlePlayNext = useCallback(
@@ -774,8 +783,10 @@ export default function App() {
             : 'Access request sent directly to the artist',
           'success',
         );
+        return true;
       } catch (err) {
         pushToast(err instanceof Error ? err.message : 'Access request failed', 'error');
+        return false;
       }
     },
     [refreshLibrary, pushToast],
@@ -1085,8 +1096,15 @@ export default function App() {
   );
 
   const openAlbum = useCallback(
-    (albumId: string) => navigateTo('album', albumId),
-    [navigateTo],
+    (albumId: string) => {
+      const known = albumCatalogueTracks.find(track => track.album_id === albumId)
+        ?? library.find(track => track.album_id === albumId);
+      if (online && known && !artistDetail?.albums.some(album => album.album_id === albumId)) {
+        void refreshArtistDetail(known.artist_agent);
+      }
+      navigateTo('album', albumId);
+    },
+    [albumCatalogueTracks, artistDetail, library, navigateTo, online, refreshArtistDetail],
   );
 
   // Shared TrackActionMenu callbacks
@@ -1319,7 +1337,7 @@ export default function App() {
               {currentRoute.view === 'album' && currentRoute.arg && (
                 <AlbumDetailView
                   albumId={currentRoute.arg}
-                  catalogueTracks={catalogueTracks}
+                  catalogueTracks={albumCatalogueTracks}
                   library={library}
                   libraryById={libraryById}
                   verifiedMap={verifiedMap}

@@ -26,12 +26,12 @@ The current Python route table is authoritative. Requests use a bearer header on
 | POST `/api/queue` | items of file IDs | authoritative queue | queue editor, array | HTTP |
 | POST `/api/next` | empty | player state, requires queued track | player, numeric and structural checks | HTTP |
 | POST `/api/playlists` | playlists containing id, name and tracks | persisted playlists | playlist and Favourites actions, array | HTTP CRUD and Chromium |
-| POST `/api/download` | file_id | download state and chunk counts, permanent licence | library and download controls, JSON object | Engine suite, network UI pending |
+| POST `/api/download` | file_id | download state and chunk counts (when transfer exists), permanent licence | library and download controls, JSON object | Engine suite, network UI pending |
 | POST `/api/offline/verify` | file_id | readiness state and message from engine | library and audio details, JSON object | Engine suite |
 | GET `/api/offline/storage` | — | bytes and object counts | settings and storage, JSON object | Storage suite |
 | POST `/api/offline/remove` | file_id | removed bytes and shared object count | storage actions, JSON object | Storage suite |
 | POST `/api/export` | file_id, absolute WAV path under home | exported path, requires permanent licence and verified data | confirmation dialog, JSON object | HTTP |
-| POST `/api/artist/profile` | display_name, optional biography | artist metadata, online required | studio, JSON object | Live pending |
+| POST `/api/artist/profile` | display_name, optional biography | action_hash publication receipt, online required | studio, validated receipt | Live pending |
 | POST `/api/artist/album` | title, optional release_date and artwork_path | album_id and local_artwork, online required | studio, validates creation result and refreshes authoritative albums | Live pending |
 | POST `/api/artist/albums` | empty | albums | studio, array | Live pending |
 | POST `/api/artist/publish` | absolute WAV path, title, optional album_id, track_number and rights_basis | track_id, file_id, manifest_sha256, channels, sample_rate, frames and duration_ms | studio, checks identifiers and duration and refreshes releases and library | Live pending |
@@ -44,4 +44,4 @@ The current Python route table is authoritative. Requests use a bearer header on
 
 The native backend accepts `stream` and `perpetual-personal` access kinds. A request response indicates delivery or queueing. An artist approval response indicates that the artist service processed the approval. Listener access derives from the engine's grant state after verification. React reports these separately.
 
-The current validator checks object envelopes, selected arrays, playback fields, and album and publish command results. This iteration leaves full nested response validation for a follow-up. Live contract acceptance requires Holochain and matching Music binaries and remains separate from offline HTTP coverage.
+The native adapter validates known nested response fields and their identifier formats, enums, counters and nullability. Older metadata may omit album labels, and an already-complete download may return only its state. Additional diagnostic fields are tolerated. The parser rejects malformed responses before they shape UI state. Live contract acceptance uses pinned native binaries and conductors and remains separate from the offline HTTP smoke.

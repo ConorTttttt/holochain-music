@@ -22,6 +22,7 @@ import type {
 } from '../types/api';
 import { extractTokenFromHash, isValidAlbumId } from '../utils/musicLogic';
 import { createPlaybackLane } from './playback';
+import { validateNativeResponse } from './nativeResponse';
 import type { MusicServices } from './services';
 import { fixtures as mockBackend, runtimeKind, serviceOverride } from '#music-runtime';
 
@@ -57,29 +58,6 @@ if (typeof window !== 'undefined') {
     }
     artworkCache.clear();
   });
-}
-
-const collectionFields: Record<string, string | undefined> = {
-  '/api/library': 'tracks',
-  '/api/playlists': 'playlists',
-  '/api/history': 'history',
-  '/api/catalogue/browse': 'tracks',
-  '/api/catalogue/search': 'tracks',
-  '/api/catalogue/artists': 'artists',
-  '/api/queue': 'queue',
-  '/api/artist/albums': 'albums',
-  '/api/artist/tracks': 'tracks',
-  '/api/artist/requests': 'requests',
-};
-
-function isPlayerStatus(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false;
-  const status = value as Record<string, unknown>;
-  return typeof status.state === 'string'
-    && (status.track_key === null || typeof status.track_key === 'string')
-    && ['seq', 'position_frames', 'total_frames', 'sample_rate', 'volume'].every(
-      (field) => typeof status[field] === 'number' && Number.isFinite(status[field]),
-    );
 }
 
 const runPlayback = createPlaybackLane();
@@ -130,29 +108,7 @@ async function sendRequest<T>(path: string, body?: Record<string, unknown>): Pro
     const errMsg = 'error' in data && typeof data.error === 'string' ? data.error : `Request failed (${response.status})`;
     throw new Error(errMsg);
   }
-  const record = data as Record<string, unknown>;
-  const arrayField = collectionFields[path];
-  if (arrayField && !Array.isArray(record[arrayField])) {
-    throw new Error('Music returned an invalid collection.');
-  }
-  if (path === '/api/state' && (
-    !isPlayerStatus(record.player) || typeof record.online !== 'boolean'
-    || !Array.isArray(record.queue) || !record.queue.every((id) => typeof id === 'string')
-  )) throw new Error('Music returned an invalid player snapshot.');
-  if (playbackPaths.has(path) && path !== '/api/state' && path !== '/api/queue' && !isPlayerStatus(data)) {
-    throw new Error('Music returned invalid playback status.');
-  }
-  if (path === '/api/artist/album' && (!isValidAlbumId(record.album_id as string) || typeof record.local_artwork !== 'boolean')) {
-    throw new Error('Music returned an invalid album creation result.');
-  }
-  if (path === '/api/artist/publish' && (
-    typeof record.track_id !== 'string' || typeof record.file_id !== 'string' || typeof record.duration_ms !== 'number'
-  )) throw new Error('Music returned an invalid publication result.');
-  for (const key of Object.keys(data)) {
-    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
-      throw new Error('Invalid response from Music.');
-    }
-  }
+  validateNativeResponse(path, data);
   return data as T;
 }
 
@@ -328,12 +284,15 @@ export const apiClient: MusicServices = serviceOverride ?? {
       : liveRequest<{ exported: string }>('/api/export', { file_id, path }),
 
   // Artist Studio & Settings
-  saveArtistProfile: (display_name: string, biography?: string): Promise<ArtistSummary> => {
+  saveArtistProfile: (display_name: string, biography?: string): Promise<{ action_hash: string | null }> => {
     const body: Record<string, unknown> =
       biography !== undefined ? { display_name, biography } : { display_name };
     return mockBackend
-      ? Promise.resolve().then(() => mockBackend.saveArtistProfile(display_name, biography))
-      : liveRequest<ArtistSummary>('/api/artist/profile', body);
+      ? Promise.resolve().then(() => {
+          mockBackend.saveArtistProfile(display_name, biography);
+          return { action_hash: null };
+        })
+      : liveRequest<{ action_hash: string }>('/api/artist/profile', body);
   },
 
   createAlbum: (payload: {
