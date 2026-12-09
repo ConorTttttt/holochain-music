@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import {
   createContext,
   useCallback,
@@ -278,6 +279,7 @@ export function TrackActionMenu({
           ) : (
             <>
               <button
+              hidden={!supports('playlists')}
                 type="button"
                 className="hm-menu-item"
                 role="menuitem"
@@ -321,6 +323,7 @@ export function TrackActionMenu({
               )}
 
               <button
+              hidden={!supports('playlists')}
                 type="button"
                 className="hm-menu-item is-submenu-trigger"
                 role="menuitem"

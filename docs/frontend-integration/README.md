@@ -101,3 +101,29 @@ PYTHONPATH=tests:. HOLOCHAIN_MUSIC_E2E=1 HM_CHROMIUM_PATH=/usr/bin/chromium \
 ### Windows regression investigation
 
 The [reported Windows run](https://github.com/ConorTttttt/holochain-music/actions/runs/48181644227/job/147887238635) passed the catalogue/profile checkpoint but timed out during host resolution with `ResolveError('no owner-manifest key binding for agent')`. The flow stops before the first access request. It uses the native classes directly and never starts the loopback UI. The [prior React-head run](https://github.com/ConorTttttt/holochain-music/actions/runs/48181563594/job/147886421617) failed at catalogue/profile propagation; the [intervening head](https://github.com/ConorTttttt/holochain-music/actions/runs/48181262391) passed Windows and the installer. The [exact main baseline](https://github.com/ConorTttttt/holochain-music/actions/runs/44165311527) passed its two-conductor job and failed the installed smoke test later on grant import. These are separate intermittent checkpoints. The current evidence places the reported failure in the existing native propagation path; it does not establish why that DHT binding was missing. No assertion, timeout or key verification rule was changed. NSIS and install checks were skipped on the reported failing run.
+
+## Round 2 experimental browser adapter
+
+The browser integration branch starts from PR #59 at `4cd6f171abb3ed87c6fe941151adefa8d7cdb3b7` and incorporates PR #60's native service-contract and acceptance work. Review the browser branch against PR #59. Native PR #60 remains based on main.
+
+```text
+Music main
+├── PR #60 native React and network acceptance
+└── PR #58 browser engine
+    └── PR #59 private delivery
+        └── feat/unified-react-browser (includes PR #60)
+```
+
+Build with `cd frontend && npm ci && npm run build:browser`. Pass `--react-assets frontend/dist-browser` to the established web build or interoperability runner. The web server retains its existing interface at `/` and serves React at `/react/` on the same origin. Both use the same operator-configured hApp, SHA-256, role hashes, gateway and ciphertext adapter. No native Python server or desktop bearer is involved in this deployment.
+
+| Capability | React browser listener |
+|---|---|
+| Identity and connection | HWC authorization, hApp install, pinned cells, admission and reconnect |
+| Catalogue | Browse, search, artist profiles and album/track metadata from the existing verified services |
+| Private access | Requests and grant synchronization through the existing HWC and IndexedDB services |
+| Playback | Manifest, receipt and grant checked before engine startup. In-memory queue and playback history. |
+| Native-only features | Artist hosting and publishing, playlists, offline storage, export, and filesystem settings are unavailable. |
+
+The adapter stores ordinary catalogue metadata for the UI. Verified grant bodies, private keys and content keys remain in the original grant and player services. The UI receives summaries and public playback counters. Gateway and HWC source, zomes, signed media formats, grant validation, PCM processing and buffering policies remain those inherited from PR #59.
+
+The `--react-assets` interoperability run preserves the original test controls and appends a separate fresh React profile for admission, discovery, private access, playback, restart and revocation. Its new checks must pass before claiming interoperability through React. Browser acceptance belongs to this separate branch and cannot be inferred from PR #59's historical green run.

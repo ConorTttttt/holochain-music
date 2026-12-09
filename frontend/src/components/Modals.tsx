@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Check,
@@ -104,7 +105,7 @@ export function AccessRequestModal({ track, onClose, onSubmit }: AccessRequestMo
                 {kind === 'perpetual-personal' && <Check size={14} aria-hidden="true" />}
               </span>
               <span className="hm-choice-desc">
-                Listen anytime, save offline on this device, and export your lossless audio file.
+                {supports('offlineDownload') ? 'Listen anytime, save offline on this device, and export your lossless audio file.' : 'Request a personal-use licence without a time limit. Streaming requires an available host.'}
               </span>
             </button>
 

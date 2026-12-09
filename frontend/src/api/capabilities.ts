@@ -25,4 +25,23 @@ export const nativeCapabilities = {
   identityRestore: 'native-cli',
 } as const satisfies Record<string, Requirement>;
 
-export const runtime = { kind: runtimeKind, capabilities: nativeCapabilities };
+const browserCapabilities = {
+  ...nativeCapabilities,
+  artistApproval: 'unsupported',
+  publishing: 'unsupported',
+  albumCreation: 'unsupported',
+  localArtwork: 'unsupported',
+  playlists: 'unsupported',
+  offlineDownload: 'unsupported',
+  offlineVerification: 'unsupported',
+  wavExport: 'unsupported',
+  hostManagement: 'unsupported',
+  identityBackup: 'unsupported',
+  identityRestore: 'unsupported',
+} as const;
+export const runtime = { kind: runtimeKind,
+  capabilities: runtimeKind === 'browser' ? browserCapabilities : nativeCapabilities };
+
+export function supports(capability: keyof typeof nativeCapabilities) {
+  return runtime.capabilities[capability] !== 'unsupported';
+}

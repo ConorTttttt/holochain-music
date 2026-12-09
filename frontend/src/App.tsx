@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, getArtworkObjectUrl } from './api/apiClient';
-import { runtime } from './api/capabilities';
+import { runtime, supports } from './api/capabilities';
 import { createPlaybackLane } from './api/playback';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import {
@@ -25,6 +25,7 @@ import type {
   AlbumSummary,
   AppearanceMode,
   AppSettings,
+  AppStateResponse,
   ArtistDetailResponse,
   ArtistSummary,
   ArtistTrackRelease,
@@ -100,6 +101,7 @@ export default function App() {
   const [player, setPlayer] = useState<PlayerStatus | null>(null);
   const [queue, setQueue] = useState<string[]>([]);
   const [online, setOnline] = useState(false);
+  const [browserConnection, setBrowserConnection] = useState<AppStateResponse['connection']>();
   const [networkStatus, setNetworkStatus] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const searchGeneration = useRef(0);
@@ -305,6 +307,7 @@ export default function App() {
   }, [invalidateVerification]);
 
   const refreshStorage = useCallback(async () => {
+    if (!supports('offlineDownload')) return;
     setStorageLoading(true);
     try {
       const stats = await apiClient.getOfflineStorage();
@@ -317,6 +320,7 @@ export default function App() {
   }, []);
 
   const refreshPlaylists = useCallback(async () => {
+    if (!supports('playlists')) return;
     try {
       await playlistLane(async () => {
         const res = await apiClient.getPlaylists();
@@ -403,6 +407,7 @@ export default function App() {
   }, []);
 
   const refreshIdentity = useCallback(async () => {
+    if (runtime.kind === 'browser') return;
     try {
       const id = await apiClient.getIdentity();
       setIdentity(id);
@@ -414,6 +419,8 @@ export default function App() {
   // Navigation helpers
   const navigateTo = useCallback(
     (view: ViewId, arg: string | null = null) => {
+      if (!supports('publishing') && ['studio', 'publish', 'mytracks', 'requests'].includes(view)) return;
+      if (!supports('playlists') && view === 'playlists') return;
       setHistoryStack((prev) => {
         const current = prev[historyIndex];
         if (current && current.view === view && current.arg === arg) return prev;
@@ -470,6 +477,7 @@ export default function App() {
         setConnectionError(null);
         setOnline(state.online);
         setNetworkStatus(state.online ? null : state.status);
+        if (state.connection) setBrowserConnection(state.connection);
         setSelfAgent(state.agent);
         setQueue(state.queue);
         if (!connected || previousAgent.current !== state.agent) {
@@ -512,6 +520,14 @@ export default function App() {
     };
   }, [applyPlayerStatus, cancelSeek, invalidateVerification, refreshLibrary, refreshBrowse,
     refreshArtists, refreshPlaylists, refreshHistory, refreshStorage, refreshIdentity]);
+
+  const connectBrowser = useCallback(() => {
+    void apiClient.connect?.().catch(error => pushToast(error.message, 'error'));
+  }, [pushToast]);
+
+  useEffect(() => {
+    if (runtime.kind === 'browser') connectBrowser();
+  }, [connectBrowser]);
 
   // Route-specific data refresh
   useEffect(() => {
@@ -1206,6 +1222,13 @@ export default function App() {
       <div
         className={`hm-app ${ambientTheme}${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}${rightPanelOpen ? ' has-right-panel' : ''}`}
         data-ambient-theme={ambientTheme}
+        data-runtime={runtime.kind}
+        data-network-ready={online}
+        data-player-state={player?.state}
+        data-played-frames={player?.audio_output?.frames_played}
+        data-total-frames={player?.total_frames}
+        data-underruns={player?.audio_output?.underruns}
+        data-verified-chunks={player?.audio_output?.chunks_verified}
       >
         <a href="#hm-main-content" className="hm-skip-link">
           Skip to content
@@ -1246,6 +1269,8 @@ export default function App() {
             {runtime.kind === 'demo' && <p className="hm-runtime-notice" role="status">Demonstration · sample music and identities</p>}
             {connectionError && <p className="hm-runtime-notice" role="alert">{connectionError}</p>}
             {!connectionError && networkStatus && <p className="hm-runtime-notice" role="status">{networkStatus}</p>}
+            {runtime.kind === 'browser' && !online &&
+              <button type="button" className="hm-btn" onClick={connectBrowser}>Connect browser</button>}
             <div className="hm-main-inner">
               {currentRoute.view === 'home' && (
                 <HomeView
@@ -1470,7 +1495,20 @@ export default function App() {
                 />
               )}
 
-              {currentRoute.view === 'settings' && (
+              {currentRoute.view === 'settings' && runtime.kind === 'browser' && (
+                <section className="hm-panel">
+                  <h1 className="hm-page-title">Browser identity and network</h1>
+                  <p role="status" data-connection-phase={browserConnection?.phase}>{networkStatus || 'Connected'}</p>
+                  <dl>
+                    <dt>Browser agent</dt><dd data-browser-agent={selfAgent}>{selfAgent || 'Awaiting identity'}</dd>
+                    {Object.entries(browserConnection?.dnas ?? {}).map(([role, dna]) => (
+                      <div key={role}><dt>{role}</dt><dd data-dna-role={role}>{dna}</dd></div>
+                    ))}
+                  </dl>
+                  <button type="button" className="hm-btn" onClick={connectBrowser}>Reconnect browser</button>
+                </section>
+              )}
+              {currentRoute.view === 'settings' && runtime.kind !== 'browser' && (
                 <SettingsView
                   identity={identity}
                   appearance={appearance}

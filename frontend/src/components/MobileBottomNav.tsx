@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { Compass, Home, Library, Mic2, Search } from 'lucide-react';
 import type { ViewId } from '../types/api';
 
@@ -72,6 +73,7 @@ export function MobileBottomNav({
       </button>
 
       <button
+              hidden={!supports('publishing')}
         type="button"
         className="hm-mobile-nav-item"
         aria-current={isStudio ? 'page' : undefined}

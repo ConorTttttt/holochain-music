@@ -40,12 +40,15 @@ export interface PlayerStatus {
   error: string | null;
   audio_output?: {
     underruns: number;
+    frames_played?: number;
+    chunks_verified?: number;
   };
 }
 
 export interface AppStateResponse {
   player: PlayerStatus;
   queue: string[];
+  connection?: { phase: string; dnas: Record<string, string> };
   online: boolean;
   status: string;
   agent: string | null;

@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { GripVertical, Heart, Maximize2, PanelRightClose, Play, Shuffle, Sparkles, X } from 'lucide-react';
 import { usePointerReorder } from '../hooks/usePointerReorder';
 import type { LibraryTrack, OfflineVerifyResult, PlayerStatus } from '../types/api';
@@ -120,6 +121,7 @@ export function RightPanel({
               </div>
 
               <button
+              hidden={!supports('playlists')}
                 type="button"
                 className={`hm-icon-btn hm-fav-btn${isFavourite ? ' is-fav' : ''}`}
                 onClick={() => onToggleFavourite(currentTrack.file_id)}

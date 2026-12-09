@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import {
   Heart,
   ListMusic,
@@ -117,6 +118,7 @@ export function PlayerBar({
 
           {currentTrack && (
             <button
+              hidden={!supports('playlists')}
               type="button"
               className={`hm-icon-btn hm-fav-btn${isFavourite ? ' is-fav' : ''}`}
               onClick={() => onToggleFavourite(currentTrack.file_id)}

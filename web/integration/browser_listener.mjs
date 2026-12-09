@@ -68,7 +68,7 @@ async function admin(method, agent, capabilities) {
   assert.equal(res.status, 204, `gateway admission ${method} returned ${res.status}`);
 }
 
-async function launch(name, web = WEB) {
+async function launch(name, web = WEB, path = "/?diagnostics=1") {
   const ctx = await chromium.launchPersistentContext(join(PROFILES, name), {
     headless: false, viewport: { width: 1280, height: 860 },
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--no-first-run', '--autoplay-policy=no-user-gesture-required'],
@@ -84,7 +84,7 @@ async function launch(name, web = WEB) {
   currentPage = page;
   page.on('pageerror', e => console.log(`[${name} pageerror] ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') console.log(`[${name} console] ${m.text().slice(0, 300)}`); });
-  await page.goto(`${web}/?diagnostics=1`);
+  await page.goto(`${web}${path}`);
   return { ctx, page };
 }
 const hm = (page, expr) => page.evaluate(expr);
@@ -129,6 +129,104 @@ async function waitReady(page, what, timeout = 240000) {
     }
     return false;
   }, what, timeout, 2000);
+}
+
+async function reactInterop(a, otherAgent) {
+  const title = 'Browser Interop Tone';
+  const chrome = await launch('listener-react', WEB, '/react/');
+  const { ctx, page } = chrome;
+  const app = page.locator('[data-runtime="browser"]');
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const row = () => page.getByRole('listitem', { name: /Browser Interop Tone/ }).first();
+  const search = async () => {
+    const input = page.getByLabel('Search artists, albums, or tracks');
+    await input.fill(title);
+    await input.press('Enter');
+    await row().waitFor({ timeout: 10_000 });
+  };
+  try {
+    await check('R1 React fresh HWC identity, pinned DNAs and authenticated admission', async () => {
+      await button('Settings').first().click();
+      const agent = await until(() => page.locator('[data-browser-agent]').getAttribute('data-browser-agent'),
+        'React browser agent', 60_000);
+      assert.match(agent, /^uhCAk[A-Za-z0-9_-]{48}$/);
+      assert.notEqual(agent, otherAgent);
+      await admin('POST', agent, LISTENER_CAPS);
+      await until(async () => {
+        if (await app.getAttribute('data-network-ready') === 'true') return true;
+        const phase = await page.locator('[data-connection-phase]').getAttribute('data-connection-phase');
+        if (['admission-pending', 'gateway-disconnected', 'error'].includes(phase)) {
+          await button('Reconnect browser').click();
+        }
+        return false;
+      }, 'React browser admission', 240_000, 2500);
+      for (const [role, dna] of Object.entries(evidence.facts.native_dnas)) {
+        assert.equal(await page.locator(`[data-dna-role="${role}"]`).textContent(), dna);
+      }
+      return { agent };
+    });
+    const agent = await page.locator('[data-browser-agent]').getAttribute('data-browser-agent');
+    await check('R2 React search, artist detail and refusal before private access', async () => {
+      await until(async () => { await search(); return true; }, 'React catalogue search', 300_000, 2500);
+      await page.getByRole('button', { name: 'More actions for ' + title }).first().click();
+      await page.getByRole('menuitem', { name: 'Go to Artist' }).click();
+      await page.getByRole('heading', { name: 'Native Test Artist' }).waitFor();
+      await search();
+      await row().press('Enter');
+      await page.getByRole('dialog').waitFor();
+      assert.equal(await app.getAttribute('data-player-state'), 'idle');
+      assert.equal(await app.getAttribute('data-played-frames'), null);
+    });
+    await check('R3 React private request and genuine native approval', async () => {
+      await page.getByRole('dialog').getByRole('radio', { name: /Permanent access/ }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Request access', exact: true }).click();
+      const request = await until(() => artist().requests?.find(x =>
+        x.listener_agent === agent && x.file_id === a.file_id), 'React request at native artist', 120_000);
+      assert.equal(request.kind, 'perpetual-personal');
+      assert.equal(request.granted, false);
+      const outcome = await approve('listener-react', request.request_hash, 'perpetual-personal');
+      assert.ok(outcome.granted && outcome.delivered, JSON.stringify(outcome));
+    });
+    await check('R4 React syncs verified licence and renders every AudioWorklet frame', async () => {
+      await button('Check for access updates').click();
+      await row().getByText('Permanent access', { exact: true }).waitFor({ timeout: 90_000 });
+      await row().press('Enter');
+      await page.locator('[data-runtime="browser"][data-player-state="playing"]').waitFor({ timeout: 90_000 });
+      await page.screenshot({ path: join(PROFILES, 'react-network-playback.png') });
+      await page.locator('[data-runtime="browser"][data-player-state="finished"]').waitFor({ timeout: 120_000 });
+      const stats = await app.evaluate(el => ({
+        frames: Number(el.dataset.totalFrames), rendered: Number(el.dataset.playedFrames),
+        verifiedChunks: Number(el.dataset.verifiedChunks), underruns: Number(el.dataset.underruns),
+      }));
+      assert.equal(stats.frames, stats.rendered);
+      assert.ok(stats.frames > 0);
+      assert.equal(stats.verifiedChunks, expected.chunk_plain_sha256.length);
+      return stats;
+    });
+    await check('R5 React reconnects with a persisted verified licence and supports pause, resume and seek', async () => {
+      await page.reload();
+      await page.locator('[data-network-ready="true"]').waitFor({ timeout: 120_000 });
+      await button('Settings').first().click();
+      assert.equal(await page.locator('[data-browser-agent]').getAttribute('data-browser-agent'), agent);
+      await search();
+      await row().getByText('Permanent access', { exact: true }).waitFor({ timeout: 30_000 });
+      await row().press('Enter');
+      await page.locator('[data-player-state="playing"]').waitFor({ timeout: 90_000 });
+      const player = page.getByRole('contentinfo', { name: 'Playback controls' });
+      await player.getByRole('button', { name: 'Pause', exact: true }).click();
+      await page.locator('[data-player-state="paused"]').waitFor();
+      await player.getByRole('button', { name: 'Play', exact: true }).click();
+      await page.locator('[data-player-state="playing"]').waitFor();
+      await player.getByRole('slider', { name: /position/i }).press('End');
+      await page.locator('[data-player-state="finished"]').waitFor({ timeout: 90_000 });
+    });
+    await check('R6 React displays revoked gateway state', async () => {
+      await admin('DELETE', agent);
+      await page.locator('[data-network-ready="false"]').waitFor({ timeout: 90_000 });
+    });
+  } finally {
+    await ctx.close();
+  }
 }
 
 async function main() {
@@ -456,6 +554,9 @@ async function main() {
         genuine_track_listed: finalText.includes('Interop Tone') };
     });
     await ctx.close();
+  }
+  if (process.env.HM_REACT_INTEROP && !process.env.HM_CONTROL_ACCEPTED_GATEWAY) {
+    await reactInterop(a, agentA.agent);
   }
   evidence.finished_at = new Date().toISOString();
   save();

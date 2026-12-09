@@ -4,7 +4,7 @@
 //   node web/scripts/serve.mjs DIR [--port 8080] [--host 127.0.0.1]
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -22,9 +22,11 @@ export const CSP = [
 ].join('; ');
 
 createServer((req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const file = normalize(join(root, path === '/' ? 'index.html' : path));
-  if (!file.startsWith(root) || req.method !== 'GET') { res.writeHead(404).end(); return; }
+  let path;
+  try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
+  catch { res.writeHead(400).end(); return; }
+  const file = normalize(join(root, path === '/' || path === '/react/' ? path + 'index.html' : path));
+  if (!file.startsWith(root + sep) || req.method !== 'GET') { res.writeHead(404).end(); return; }
   let st;
   try { st = statSync(file); } catch { res.writeHead(404).end(); return; }
   if (!st.isFile()) { res.writeHead(404).end(); return; }

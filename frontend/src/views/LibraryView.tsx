@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { useMemo, useState } from 'react';
 import {
   Check,
@@ -146,7 +147,7 @@ export function LibraryView({
         <div>
           <h1 className="hm-page-title">Your Library</h1>
           <p className="hm-page-subtitle">
-            Your saved releases, permanent access tracks, and music stored on this device.
+            {supports('offlineDownload') ? 'Your saved releases, permanent access tracks, and music stored on this device.' : 'Tracks you can play using this browser identity.'}
           </p>
         </div>
       </div>
@@ -157,7 +158,8 @@ export function LibraryView({
         <>
           <div className="hm-library-toolbar">
             <div className="hm-pill-tabs" role="tablist" aria-label="Library categories">
-              {LIBRARY_TABS.map((tab) => (
+              {LIBRARY_TABS.filter(tab => (tab.id !== 'offline' || supports('offlineDownload')) &&
+                (tab.id !== 'playlists' || supports('playlists'))).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
@@ -479,6 +481,7 @@ export function LibraryView({
 
           {/* Clean clickable Offline Storage Summary Row at Bottom */}
           <button
+              hidden={!supports('offlineDownload')}
             type="button"
             className="hm-storage-summary-row"
             onClick={onOpenStorageModal}

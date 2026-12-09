@@ -3885,3 +3885,5 @@ summary:focus-visible,
   border: 1px solid currentColor;
   border-radius: 0.75rem;
 }
+
+.hm-app button[hidden] { display: none; }

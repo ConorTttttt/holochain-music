@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { useState } from 'react';
 import {
   Check,
@@ -189,6 +190,7 @@ export function NowPlayingOverlay({
             {currentTrack && (
               <div className="hm-np-title-actions">
                 <button
+              hidden={!supports('playlists')}
                   type="button"
                   className={`hm-icon-btn hm-fav-btn${isFavourite ? ' is-fav' : ''}`}
                   onClick={() => onToggleFavourite(currentTrack.file_id)}

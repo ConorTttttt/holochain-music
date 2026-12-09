@@ -1,3 +1,4 @@
+import { supports } from '../api/capabilities';
 import { useState, type DragEvent } from 'react';
 import {
   Clock,
@@ -168,6 +169,7 @@ export function Sidebar({
           </button>
 
           <button
+              hidden={!supports('playlists')}
             type="button"
             className="hm-nav-item"
             aria-current={currentView === 'playlists' && !currentArg ? 'page' : undefined}
@@ -216,6 +218,7 @@ export function Sidebar({
 
       <div className="hm-sidebar-footer">
         <button
+              hidden={!supports('publishing')}
           type="button"
           className="hm-nav-item"
           aria-current={isStudioView ? 'page' : undefined}

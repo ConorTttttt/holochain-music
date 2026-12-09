@@ -23,7 +23,7 @@ import type {
 import { extractTokenFromHash, isValidAlbumId } from '../utils/musicLogic';
 import { createPlaybackLane } from './playback';
 import type { MusicServices } from './services';
-import { fixtures as mockBackend, runtimeKind } from '#music-runtime';
+import { fixtures as mockBackend, runtimeKind, serviceOverride } from '#music-runtime';
 
 const MAX_ARTWORK_BYTES = 768 * 1024;
 
@@ -158,7 +158,7 @@ async function sendRequest<T>(path: string, body?: Record<string, unknown>): Pro
 
 
 export async function getArtworkObjectUrl(albumId: string | null | undefined): Promise<string | null> {
-  if (!isValidAlbumId(albumId)) return null;
+  if (runtimeKind === 'browser' || !isValidAlbumId(albumId)) return null;
   const cached = artworkCache.get(albumId);
   if (cached) return cached;
 
@@ -196,7 +196,7 @@ export async function getArtworkObjectUrl(albumId: string | null | undefined): P
   return task;
 }
 
-export const apiClient: MusicServices = {
+export const apiClient: MusicServices = serviceOverride ?? {
   // Read & State
   getState: (): Promise<AppStateResponse> =>
     mockBackend ? Promise.resolve(mockBackend.getState()) : liveRequest<AppStateResponse>('/api/state'),

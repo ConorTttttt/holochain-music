@@ -16,7 +16,7 @@ name: Web browser player (experimental)
 # branch would otherwise run every job twice.
 on:
   pull_request:
-    paths: ['web/**', 'docs/web/**', '.github/workflows/web-browser-player.yml', 'music-dna/**', 'dna/**', 'integration/**',
+    paths: ['frontend/**', 'web/**', 'docs/web/**', '.github/workflows/web-browser-player.yml', 'music-dna/**', 'dna/**', 'integration/**',
             'holochain_music/**', 'music_catalogue/**', 'holochain_storage/**', 'crates/moq-music/**']
   workflow_dispatch:
 
@@ -184,6 +184,9 @@ jobs:
           npm install --no-audit --no-fund "playwright@$(jq -r .playwright "$GITHUB_WORKSPACE/web/hwc/pins.json")"
           npx playwright install --with-deps chromium
           sudo apt-get install -y xvfb
+      - name: Build the React browser presentation
+        working-directory: frontend
+        run: npm ci && npm run typecheck && npm run build:browser
       - name: Native artist -> Chromium/HWC listener interop
         env:
           HOLOCHAIN_MOQ_BIN: ${{ github.workspace }}/crates/moq-music/target/release/holochain-music-moq
@@ -192,7 +195,7 @@ jobs:
           H2HC_GATEWAY_BIN: ${{ runner.temp }}/gateway-candidate/h2hc-linker-call-remote-candidate
           HWC_EXTENSION_DIR: ${{ runner.temp }}/hwc/packages/extension/dist-chrome
           HM_PLAYWRIGHT: ${{ runner.temp }}/pw/node_modules/playwright
-        run: python web/integration/run_interop.py --work "$RUNNER_TEMP/interop"
+        run: python web/integration/run_interop.py --work "$RUNNER_TEMP/interop" --react-assets frontend/dist-browser
       - name: Check report (PASS / FAIL / BLOCKED per check)
         if: always()
         run: |
