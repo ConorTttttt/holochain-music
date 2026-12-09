@@ -140,11 +140,17 @@ jobs:
             install -m 0755 "$RUNNER_TEMP/$a" "$RUNNER_TEMP/bin/$t"
           done
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: DNA and desktop sources are unchanged from main (hard failure)
+      - name: Verify the exact native engine and presentation revisions
         run: |
           git fetch --quiet --no-tags origin main
           git diff --exit-code --stat FETCH_HEAD...HEAD -- music-dna dna integration holochain_music \
-            music_catalogue holochain_storage crates music-e2e pyproject.toml
+            music_catalogue holochain_storage crates music-e2e \
+            ':(exclude)holochain_music/cli.py' ':(exclude)holochain_music/server.py' \
+            ':(exclude)holochain_music/react_assets.py'
+          native_presentation=2fc6652c065175685fef61512e6f39899423d7e4
+          git merge-base --is-ancestor "$native_presentation" HEAD
+          git diff --exit-code --stat "$native_presentation" HEAD -- holochain_music/cli.py \
+            holochain_music/server.py holochain_music/react_assets.py pyproject.toml
       - name: Build the unchanged Music DNAs and hApp
         run: |
           (cd music-dna && cargo build --locked --release --target wasm32-unknown-unknown && hc dna pack workdir)
