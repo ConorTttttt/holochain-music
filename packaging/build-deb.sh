@@ -44,9 +44,10 @@ install -m 0755 "$bridge" "$lib/bin/music_app_bridge"
 strip --strip-unneeded "$lib/bin/"* 2>/dev/null || true
 install -m 0644 "$repo/integration/workdir/holochain_music.happ" "$lib/holochain_music.happ"
 for pkg in holochain_music music_catalogue holochain_storage; do
-  (cd "$repo" && find "$pkg" -type f \( -name '*.py' -o -path '*/ui/*' \) ! -path '*__pycache__*' | sort) |
+  (cd "$repo" && find "$pkg" -type f \( -name '*.py' -o -path '*/ui/*' \) ! -path '*__pycache__*' ! -path '*/ui/react/*' | sort) |
     while read -r f; do install -D -m 0644 "$repo/$f" "$lib/python/$f"; done
 done
+PYTHONPATH="$repo" python3 "$repo/packaging/stage-react.py" "$repo/holochain_music/ui" "$lib/python/holochain_music/ui"
 install -m 0755 "$repo/packaging/holochain-music.sh" "$root/usr/bin/holochain-music"
 install -m 0644 "$repo/packaging/holochain-music.desktop" "$root/usr/share/applications/holochain-music.desktop"
 install -m 0644 "$repo/holochain_music/ui/icon.svg" "$root/usr/share/icons/hicolor/scalable/apps/holochain-music.svg"
@@ -61,6 +62,6 @@ sed -e "s/@VERSION@/$version/" -e "s/@SIZE@/$size/" "$repo/packaging/debian/cont
 find "$root" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 mkdir -p "$out"
 deb="$out/holochain-music_${version}_amd64.deb"
-fakeroot dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
+dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
 cp "$stage/SHA256SUMS" "$out/holochain-music_${version}_contents.sha256"
 sha256sum "$deb"
