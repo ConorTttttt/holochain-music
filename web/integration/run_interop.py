@@ -23,6 +23,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -66,7 +67,11 @@ def http_ok(url: str) -> bool:
 
 
 def dna_hash(dna: Path) -> str:
-    return subprocess.check_output(["hc", "dna", "hash", str(dna)], text=True).strip()
+    output = subprocess.check_output(["hc", "dna", "hash", str(dna)], text=True)
+    hashes = [line for line in output.splitlines() if re.fullmatch(r"uhC0k[A-Za-z0-9_-]{48}", line)]
+    if len(hashes) != 1:
+        raise ValueError(f"hc did not return one DNA hash for {dna.name}")
+    return hashes[0]
 
 
 def main() -> int:
@@ -186,7 +191,7 @@ def main() -> int:
         browser_env.pop("LD_PRELOAD", None)
         run_env = {k: v for k, v in env.items() if k != "LD_PRELOAD"} | browser_env
         cmd = ["node", str(WEB / "integration" / "browser_listener.mjs")]
-        if not os.environ.get("DISPLAY"):
+        if not os.environ.get("DISPLAY") and os.environ.get("HM_HEADLESS_CHROMIUM") != "1":
             cmd = ["xvfb-run", "-a"] + cmd
         result = subprocess.run(cmd, env=run_env)
         evidence = json.loads((work / "evidence.json").read_text())

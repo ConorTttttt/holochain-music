@@ -69,8 +69,9 @@ async function admin(method, agent, capabilities) {
 }
 
 async function launch(name, web = WEB, path = "/?diagnostics=1") {
+  const headless = process.env.HM_HEADLESS_CHROMIUM === '1';
   const ctx = await chromium.launchPersistentContext(join(PROFILES, name), {
-    headless: false, viewport: { width: 1280, height: 860 },
+    headless, ...(headless ? { channel: 'chromium' } : {}), viewport: { width: 1280, height: 860 },
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--no-first-run', '--autoplay-policy=no-user-gesture-required'],
   });
   // The genuine HWC approval window: the test clicks Approve as a user would.
@@ -137,7 +138,7 @@ async function reactInterop(a, otherAgent) {
   const { ctx, page } = chrome;
   const app = page.locator('[data-runtime="browser"]');
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const row = () => page.getByRole('listitem', { name: /Browser Interop Tone/ }).first();
+  const row = () => page.getByRole('listitem', { name: /^Browser Interop Tone by Native Test Artist(?:, access required)?$/ }).first();
   const search = async () => {
     const input = page.getByLabel('Search artists, albums, or tracks');
     await input.fill(title);
@@ -145,7 +146,7 @@ async function reactInterop(a, otherAgent) {
     await row().waitFor({ timeout: 10_000 });
   };
   try {
-    await check('R1 React fresh HWC identity, pinned DNAs and authenticated admission', async () => {
+    await check('UI1 React fresh HWC identity, pinned DNAs and authenticated admission', async () => {
       await button('Settings').first().click();
       const agent = await until(() => page.locator('[data-browser-agent]').getAttribute('data-browser-agent'),
         'React browser agent', 60_000);
@@ -166,9 +167,9 @@ async function reactInterop(a, otherAgent) {
       return { agent };
     });
     const agent = await page.locator('[data-browser-agent]').getAttribute('data-browser-agent');
-    await check('R2 React search, artist detail and refusal before private access', async () => {
+    await check('UI2 React search, artist detail and refusal before private access', async () => {
       await until(async () => { await search(); return true; }, 'React catalogue search', 300_000, 2500);
-      await page.getByRole('button', { name: 'More actions for ' + title }).first().click();
+      await page.getByRole('button', { name: 'More actions for ' + title, exact: true }).first().click();
       await page.getByRole('menuitem', { name: 'Go to Artist' }).click();
       await page.getByRole('heading', { name: 'Native Test Artist' }).waitFor();
       await search();
@@ -177,19 +178,22 @@ async function reactInterop(a, otherAgent) {
       assert.equal(await app.getAttribute('data-player-state'), 'idle');
       assert.equal(await app.getAttribute('data-played-frames'), null);
     });
-    await check('R3 React private request and genuine native approval', async () => {
+    await check('UI3 React private request and genuine native approval', async () => {
       await page.getByRole('dialog').getByRole('radio', { name: /Permanent access/ }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Request access', exact: true }).click();
       const request = await until(() => artist().requests?.find(x =>
         x.listener_agent === agent && x.file_id === a.file_id), 'React request at native artist', 120_000);
       assert.equal(request.kind, 'perpetual-personal');
       assert.equal(request.granted, false);
-      const outcome = await approve('listener-react', request.request_hash, 'perpetual-personal');
+      const outcome = await approve('listener-react-' + agent.slice(5, 17), request.request_hash, 'perpetual-personal');
       assert.ok(outcome.granted && outcome.delivered, JSON.stringify(outcome));
     });
-    await check('R4 React syncs verified licence and renders every AudioWorklet frame', async () => {
-      await button('Check for access updates').click();
-      await row().getByText('Permanent access', { exact: true }).waitFor({ timeout: 90_000 });
+    await check('UI4 React syncs verified licence and renders every AudioWorklet frame', async () => {
+      await until(async () => {
+        await button('Check for access updates').click();
+        return row().getByText('Permanent access', { exact: true }).waitFor({ timeout: 5_000 })
+          .then(() => true, () => false);
+      }, 'React verifies the privately delivered licence', 120_000, 2000);
       await row().press('Enter');
       await page.locator('[data-runtime="browser"][data-player-state="playing"]').waitFor({ timeout: 90_000 });
       await page.screenshot({ path: join(PROFILES, 'react-network-playback.png') });
@@ -205,7 +209,7 @@ async function reactInterop(a, otherAgent) {
       assert.equal(stats.verifiedChunks, expected.chunk_plain_sha256.length + 1);
       return stats;
     });
-    await check('R5 React reconnects with a persisted verified licence and supports pause, resume and seek', async () => {
+    await check('UI5 React reconnects with a persisted verified licence and supports pause, resume and seek', async () => {
       await page.reload();
       await page.locator('[data-network-ready="true"]').waitFor({ timeout: 120_000 });
       await button('Settings').first().click();
@@ -222,7 +226,7 @@ async function reactInterop(a, otherAgent) {
       await player.getByRole('slider', { name: /position/i }).press('End');
       await page.locator('[data-player-state="finished"]').waitFor({ timeout: 90_000 });
     });
-    await check('R6 React displays revoked gateway state', async () => {
+    await check('UI6 React displays revoked gateway state', async () => {
       await admin('DELETE', agent);
       await page.locator('[data-network-ready="false"]').waitFor({ timeout: 90_000 });
     });
@@ -236,6 +240,13 @@ async function main() {
   const trackTitle = a.track_key && 'Browser Interop Tone';
   evidence.facts.artist_agent = a.agent;
   evidence.facts.native_dnas = { music_catalogue: a.bridge_whoami.catalogue_dna, music_storage: a.bridge_whoami.storage_dna };
+
+  if (process.env.HM_REACT_INTEROP_ONLY === '1') {
+    await reactInterop(a, a.agent);
+    evidence.finished_at = new Date().toISOString();
+    save();
+    return;
+  }
 
   // ---- Listener A: fresh profile ----------------------------------------------
   let { ctx, page } = await launch('listener-a');
