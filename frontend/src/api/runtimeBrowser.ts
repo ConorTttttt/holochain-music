@@ -5,12 +5,11 @@ import { MediaAdapterClient } from '../../../web/src/adapters/media/adapter-clie
 import { GrantStore, RequestLog, RequestOutcome, requestAccess, syncInboxGrants } from '../../../web/src/adapters/grants/grants.js';
 import { TrackPlayer } from '../../../web/src/player/track-player.js';
 import type { CatalogueTrack, LibraryTrack, PlayerStatus } from '../types/api';
-import type { MockBackend } from './mockBackend';
 import { createPlaybackLane } from './playback';
 import type { MusicServices } from './services';
 
 export const runtimeKind = 'browser' as const;
-export const fixtures: MockBackend | null = null;
+export async function getArtworkObjectUrl(_albumId?: string | null) { return null; }
 
 let runtime: Promise<{
   hc: MusicHolochain; catalogue: Catalogue; media: MediaAdapterClient;
@@ -136,7 +135,7 @@ const unsupported = async (): Promise<never> => {
   throw new Error('This operation is unavailable in the browser listener.');
 };
 
-export const serviceOverride: MusicServices = {
+export const services: MusicServices = {
   connect() {
     return connecting ??= initialise().then(async ({ hc }) => { await hc.connect(); })
       .finally(() => { connecting = undefined; });

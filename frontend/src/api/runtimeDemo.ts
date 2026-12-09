@@ -1,7 +1,5 @@
-import type { MusicServices } from './services';
 import { MockBackend } from './mockBackend';
+import { createNativeAdapter } from './nativeAdapter';
 
 export const runtimeKind: 'native' | 'demo' | 'browser' = 'demo';
-export const fixtures = new MockBackend();
-
-export const serviceOverride: MusicServices | null = null;
+export const { services, getArtworkObjectUrl } = createNativeAdapter(new MockBackend());
