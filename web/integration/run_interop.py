@@ -23,6 +23,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -66,12 +67,17 @@ def http_ok(url: str) -> bool:
 
 
 def dna_hash(dna: Path) -> str:
-    return subprocess.check_output(["hc", "dna", "hash", str(dna)], text=True).strip()
+    output = subprocess.check_output(["hc", "dna", "hash", str(dna)], text=True)
+    hashes = [line for line in output.splitlines() if re.fullmatch(r"uhC0k[A-Za-z0-9_-]{48}", line)]
+    if len(hashes) != 1:
+        raise ValueError(f"hc did not return one DNA hash for {dna.name}")
+    return hashes[0]
 
 
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--work", type=Path, required=True)
+    p.add_argument("--react-assets", type=Path, help="add React checks after the legacy interoperability suite")
     p.add_argument("--seconds", type=float, default=12.0)
     p.add_argument("--python", default=sys.executable)
     p.add_argument("--serve-only", action="store_true",
@@ -138,9 +144,10 @@ def main() -> int:
         sto_dna = dna_hash(REPO / "integration" / "workdir" / "music_storage.dna")
         if (cat_dna, sto_dna) != (status["bridge_whoami"]["catalogue_dna"], status["bridge_whoami"]["storage_dna"]):
             raise SystemExit("built DNA hashes differ from the native artist's installed DNAs")
+        react_args = ["--react-assets", str(args.react_assets.resolve())] if args.react_assets else []
         subprocess.run(["node", str(WEB / "scripts" / "build.mjs"), "--out", str(work / "dist"), "--happ", str(happ),
                         "--catalogue-dna", cat_dna, "--storage-dna", sto_dna, "--gateway", gateway, "--adapter", adapter,
-                        "--release", "interop-test", "--origin", web_origin], check=True)
+                        "--release", "interop-test", "--origin", web_origin, *react_args], check=True)
         spawn("web", ["node", str(WEB / "scripts" / "serve.mjs"), str(work / "dist"), "--port", str(web_port)])
         wait(lambda: http_ok(f"http://127.0.0.1:{web_port}/"), "web server", 30, 0.5)
 
@@ -179,10 +186,12 @@ def main() -> int:
             "HM_PROFILES": str(work / "profiles"), "HM_EVIDENCE": str(work / "evidence.json"),
             "HM_TAMPER_WEB_URL": tamper_origin, "HM_TAMPER_STATE": str(work / "tamper.json"),
         }
+        if args.react_assets:
+            browser_env["HM_REACT_INTEROP"] = "1"
         browser_env.pop("LD_PRELOAD", None)
         run_env = {k: v for k, v in env.items() if k != "LD_PRELOAD"} | browser_env
         cmd = ["node", str(WEB / "integration" / "browser_listener.mjs")]
-        if not os.environ.get("DISPLAY"):
+        if not os.environ.get("DISPLAY") and os.environ.get("HM_HEADLESS_CHROMIUM") != "1":
             cmd = ["xvfb-run", "-a"] + cmd
         result = subprocess.run(cmd, env=run_env)
         evidence = json.loads((work / "evidence.json").read_text())

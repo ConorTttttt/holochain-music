@@ -18,7 +18,7 @@ const { values: a } = parseArgs({ options: {
   out: { type: 'string' }, happ: { type: 'string' }, 'catalogue-dna': { type: 'string' }, 'storage-dna': { type: 'string' },
   gateway: { type: 'string' }, adapter: { type: 'string' }, 'allow-lan-hosts': { type: 'boolean', default: false },
   release: { type: 'string', default: 'development' }, 'app-id': { type: 'string', default: 'holochain-music-web' },
-  origin: { type: 'string', default: 'http://localhost' },
+  origin: { type: 'string', default: 'http://localhost' }, 'react-assets': { type: 'string' },
 } });
 for (const k of ['out', 'happ', 'catalogue-dna', 'storage-dna', 'gateway', 'adapter']) if (!a[k]) throw new Error(`--${k} is required`);
 
@@ -26,6 +26,16 @@ const out = resolve(a.out);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(web, 'public'), out, { recursive: true });
+if (a['react-assets']) {
+  const react = resolve(a['react-assets']);
+  const manifest = JSON.parse(readFileSync(join(react, 'assets-manifest.json'), 'utf8'));
+  for (const file of Object.values(manifest).flatMap(entry => [entry.file, ...(entry.css ?? [])])) {
+    if (!/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(file)) throw new Error('Unexpected React build asset');
+    mkdirSync(join(out, 'react', 'assets'), { recursive: true });
+    cpSync(join(react, file), join(out, 'react', file));
+  }
+  cpSync(join(react, 'index.html'), join(out, 'react', 'index.html'));
+}
 cpSync(join(web, 'src'), join(out, 'src'), { recursive: true });
 const ui = join(repo, 'holochain_music', 'ui');
 cpSync(join(ui, 'app.css'), join(out, 'app.css'));
