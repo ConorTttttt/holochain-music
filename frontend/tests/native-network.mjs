@@ -24,7 +24,7 @@ async function action(page, path, perform, expected = 200) {
     perform(),
   ]);
   const result = await response.json();
-  assert.equal(response.status(), expected, JSON.stringify(result));
+  assert.ok([expected].flat().includes(response.status()), JSON.stringify(result));
   return result;
 }
 
@@ -68,8 +68,12 @@ try {
   await button(ap, 'Create new album').click();
   await ap.getByLabel('Album or EP Title').fill(albumTitle);
   const album = await action(ap, 'artist/album', () => button(ap, 'Create Album & Continue').click());
-  await ap.getByLabel('Local WAV file path', { exact: false }).fill(input.wav);
+  const inputPath = ap.getByLabel('Local WAV file path', { exact: false });
+  await inputPath.fill('missing.wav');
   await ap.getByLabel('Track Title').fill(title);
+  const rejected = await action(ap, 'artist/publish', () => button(ap, 'Publish release').click(), 400);
+  assert.match(rejected.error, /WAV file not found/i);
+  await inputPath.fill(input.wav);
   const published = await action(ap, 'artist/publish', () => button(ap, 'Publish release').click());
   assert.match(published.manifest_sha256, /^[0-9a-f]{64}$/);
 
@@ -80,6 +84,15 @@ try {
     return result.tracks.find(t => t.file_id === published.file_id && t.artist_name === artistName);
   }, 420_000, 'network catalogue and artist profile');
   assert.equal(discovery.album_id, album.album_id);
+  await trackRow(lp).waitFor();
+  await lp.getByRole('button', { name: 'More actions for ' + title }).first().click();
+  await lp.getByRole('menuitem', { name: 'Go to Artist' }).click();
+  await lp.getByRole('heading', { name: artistName, exact: true }).waitFor();
+  await trackRow(lp).waitFor();
+  await lp.getByRole('button', { name: 'More actions for ' + title }).first().click();
+  await lp.getByRole('menuitem', { name: 'Go to Album' }).click();
+  await lp.getByRole('heading', { name: albumTitle, exact: true }).waitFor();
+  await action(lp, 'catalogue/search', () => search.press('Enter'));
   await trackRow(lp).waitFor();
   const denied = await api(input.listener, 'play', { file_id: published.file_id });
   assert.equal(denied.status, 400);
@@ -94,7 +107,12 @@ try {
     }
     const dialog = lp.getByRole('dialog');
     await dialog.getByRole('radio', { name: option }).click();
-    await action(lp, 'access/request', () => button(dialog, 'Request access').click());
+    await until(async () => {
+      const result = await action(lp, 'access/request', () => button(dialog, 'Request access').click(), [200, 400]);
+      if (result.requested) return true;
+      assert.equal(result.error, 'track not found in the catalogue');
+      return false;
+    }, 120_000, 'direct catalogue record needed to send the private request');
     const requestsTab = tab(ap, /^Access requests/);
     await until(async () => {
       const response = await api(input.artist, 'artist/requests', {});
@@ -127,6 +145,12 @@ try {
     mkdirSync(input.screenshots, { recursive: true });
     await lp.screenshot({ path: join(input.screenshots, 'native-react-network.png') });
   }
+  const controls = lp.getByRole('contentinfo', { name: 'Playback controls' });
+  await action(lp, 'pause', () => button(controls, 'Pause').click());
+  await action(lp, 'resume', () => button(controls, 'Play').click());
+  await action(lp, 'volume', () => button(controls, 'Mute').click());
+  await action(lp, 'volume', () => button(controls, 'Unmute').click());
+  await action(lp, 'seek', () => controls.getByRole('slider', { name: 'Playback position' }).press('End'));
   await until(async () => {
     const { player } = await (await api(input.listener, 'state')).json();
     assert.notEqual(player.state, 'error', player.error);
@@ -134,8 +158,28 @@ try {
   }, 120_000, 'track completion');
 
   await obtain('perpetual-personal', /Permanent access/, 'Grant Permanent Access');
+  await action(lp, 'grants/sync', () => button(lp, 'Check for access updates').click());
+  const { tracks } = await (await api(input.listener, 'library')).json();
+  assert.equal(tracks.find(t => t.file_id === published.file_id).grant_kind, 'perpetual-personal');
   await lp.getByRole('button', { name: 'More actions for ' + title }).first().click();
   await action(lp, 'playlists', () => lp.getByText('Save to Favourites', { exact: true }).click());
+  await lp.getByRole('button', { name: 'More actions for ' + title }).first().click();
+  const save = lp.getByRole('menuitem', { name: 'Save for offline', exact: true });
+  if (await save.isVisible()) {
+    await action(lp, 'download', () => save.click());
+  } else {
+    const completed = await api(input.listener, 'download', { file_id: published.file_id });
+    assert.equal(completed.status, 200);
+    assert.ok(['complete', 'downloading', 'retrying'].includes((await completed.json()).state));
+    await lp.keyboard.press('Escape');
+  }
+  await until(async () => {
+    const { tracks } = await (await api(input.listener, 'library')).json();
+    return tracks.some(t => t.file_id === published.file_id && t.offline_ready);
+  }, 120_000, 'offline download');
+  await lp.getByRole('button', { name: 'More actions for ' + title }).first().click();
+  const verified = await action(lp, 'offline/verify', () => lp.getByRole('menuitem', { name: 'Verify offline copy' }).click());
+  assert.equal(verified.state, 'ready');
   console.log(JSON.stringify({ ...published, source: streaming.source, position_frames: streaming.position_frames }));
 } finally {
   await browser.close();
