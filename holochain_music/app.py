@@ -73,6 +73,8 @@ class MusicApp:
         self.bridge: Bridge | None = None
         self.catalogue: Catalogue | None = None
         self.artist: ArtistService | None = None
+        self.rental_verifier = None
+        self.rental_error = None
         self.host: MoqHost | None = None
         self.downloads: dict[str, Download] = {}
         self.outbox: Outbox | None = None
@@ -194,6 +196,16 @@ class MusicApp:
         self.outbox.start()
         self.artist = ArtistService(bridge=self.bridge, keys=self.keys, host_root=self.paths.host,
                                     deliver=self.outbox.deliver)
+        config = os.environ.get("HOLOCHAIN_MUSIC_UNYT_CONFIG")
+        if config:
+            self.artist.automatic_rentals = True
+            try:
+                from .unyt import RentalVerifier
+                verifier = RentalVerifier(self.artist, config)
+                verifier.worker.start()
+                self.rental_verifier = verifier
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                self.rental_error = "Unyt configuration invalid · automatic rentals paused"
         self.online = True
         self.status_message = "online"
         if self.settings["host_enabled"]:
@@ -226,7 +238,7 @@ class MusicApp:
         finally:
             # A device teardown error must not leave network child processes,
             # download workers, or the instance lock behind during shutdown.
-            for part in (*self.downloads.values(), self.outbox, self.host,
+            for part in (self.rental_verifier, *self.downloads.values(), self.outbox, self.host,
                          self.bridge, self.conductor, self.bootstrap):
                 if part is not None:
                     try:

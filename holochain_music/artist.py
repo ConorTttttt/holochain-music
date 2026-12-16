@@ -20,6 +20,7 @@ from pathlib import Path
 import secrets
 import struct
 import tempfile
+import threading
 import time
 import wave
 
@@ -87,6 +88,8 @@ def normalise_wav(source: Path, destination: Path) -> dict:
 class ArtistService:
     def __init__(self, *, bridge: Bridge, keys: KeyStore, host_root: Path, deliver=None):
         self.bridge, self.keys = bridge, keys
+        self._grant_lock = threading.Lock()
+        self.automatic_rentals = False
         # Delivery may be queued by the app's outbox when the listener is offline.
         self.deliver = deliver or (lambda op, **kw: (bridge.call(op, **kw), {"delivered": True})[1])
         self.root = Path(host_root)
@@ -286,7 +289,11 @@ class ArtistService:
                         else (b["listener_agent"], b["file_id"], b.get("kind")) in issued})
         return out
 
-    def grant(self, *, request_hash: str, kind: str) -> dict:
+    def grant(self, *, request_hash: str, kind: str, verified: bool = False) -> dict:
+        with self._grant_lock:
+            return self._grant(request_hash, kind, verified)
+
+    def _grant(self, request_hash, kind, verified):
         """Approve one private request: wrap the content key to the X25519 key
         the listener sent in that authenticated request and deliver privately."""
         if kind not in ("stream", "perpetual-personal"):
@@ -295,7 +302,11 @@ class ArtistService:
         if request is None:
             raise ArtistError("unknown access request")
         rental = str(request.get("note", "")).startswith("Rental 24h ")
+        if verified and not rental:
+            raise ArtistError("expected a rental request")
         if rental:
+            if self.automatic_rentals and not verified:
+                raise ArtistError("waiting for verified Unyt payment")
             if kind != "stream" or request.get("kind") != "stream":
                 raise ArtistError("rentals only allow streaming")
             if any(g.get("rental_request") == request_hash for g in self.issued()):

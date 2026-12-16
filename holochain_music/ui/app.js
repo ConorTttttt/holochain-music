@@ -579,7 +579,7 @@ function rentalControl(track, offer, item) {
     return el('details', {},
       el('summary', { text: 'Review rental · ' + offer.amount }),
       el('p', { text: item.request_queued ? 'Request queued. Wait for the artist to confirm receipt before paying.' :
-        'Check your Unyt history first. Only pay once. The artist verifies payment manually.' }),
+        'Check your Unyt history first. Only pay once. Access follows payment verification.' }),
       el('p', { class: 'mono', text: memo }),
       el('p', { class: 'mono', text: 'Recipient ' + offer.recipient }),
       el('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
@@ -705,7 +705,7 @@ const views = {
         el('summary', { text: 'Enable Unyt Sandbox tips (optional)' }),
         el('p', { text: 'Add this link on its own line in your public biography. Replace NETWORK with your Sandbox DNA hash (uhC0k…) and RECIPIENT with your Unyt agent key (uhCAk…). Both become public.' }),
         el('code', { text: 'https://link.unyt.dev/NETWORK/pay?to=RECIPIENT' }),
-        el('p', { text: 'To offer 24-hour rentals on every track, add another line such as “Unyt rental 24h: 2 HF”. Use a unit and precision supported by your network. Check each payment manually in Sandbox.' })),
+        el('p', { text: 'To offer 24-hour rentals on every track, add another line such as “Unyt rental 24h: 2 HF”. Use a unit and precision supported by your network. Verify payments in Sandbox or configure automatic verification.' })),
       el('button', { class: 'btn', type: 'submit', text: 'Save profile' }));
 
     // The Holochain album record is public; its optional local cover is not
@@ -756,13 +756,16 @@ const views = {
         el('div', { text: new Date(t.published_at * 1000).toLocaleDateString() }), el('div', { class: 'muted', text: fmt(t.duration_ms) }), el('div'))), 'You have not published anything yet.')];
   },
   async requests() {
-    const { requests } = await api('/api/artist/requests', {});
+    const { requests, verification } = await api('/api/artist/requests', {});
     return [el('h1', { text: 'Access requests' }), el('p', { class: 'sub', text: 'Requests arrive privately on your own chain. Approving signs a grant for that listener only and delivers it privately. A licence allows permanent offline use and export and cannot be revoked.' }),
+      verification ? el('p', { class: 'sub', text: verification }) : null,
       list(requests.map(r => el('div', { class: 'row' },
         el('div', { class: 'title' }, el('strong', { text: r.track_title }), el('span', { class: 'mono', text: r.listener_agent })),
         el('div', {}, el('span', { class: 'badge', text: r.kind === 'stream' ? 'Wants streaming' : 'Wants licence' })),
         el('div', { class: 'muted', text: r.note || '' }),
-        r.granted ? el('span', { class: 'badge ok', text: 'Granted' }) : el('div', { class: 'actions' },
+        r.granted ? el('span', { class: 'badge ok', text: 'Granted' }) :
+          verification && r.note?.startsWith('Rental 24h ') ? el('span', { class: 'badge', text: 'Awaiting verification' }) :
+          el('div', { class: 'actions' },
           el('button', { class: 'btn', type: 'button', text: 'Grant 24 h streaming', onclick: () => approve(r, 'stream') }),
           r.note?.startsWith('Rental 24h ') ? null : el('button', { class: 'btn primary', type: 'button', text: 'Grant licence', onclick: () => approve(r, 'perpetual-personal') })))),
       'No requests yet.')];

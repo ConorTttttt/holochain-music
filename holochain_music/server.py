@@ -139,7 +139,10 @@ def routes(app: MusicApp) -> dict:
         ("POST", "/api/artist/albums"): online(noargs(lambda: {"albums": app.artist.my_albums()})),
         ("POST", "/api/artist/publish"): publish,
         ("POST", "/api/artist/tracks"): online(noargs(lambda: {"tracks": app.artist.my_tracks()})),
-        ("POST", "/api/artist/requests"): online(noargs(lambda: {"requests": app.artist.requests()})),
+        ("POST", "/api/artist/requests"): online(noargs(lambda: {
+            "requests": app.artist.requests(),
+            "verification": (app.rental_verifier.status if getattr(app, "rental_verifier", None)
+                             else getattr(app, "rental_error", None))})),
         ("POST", "/api/artist/grant"): online(lambda d: app.artist.grant(
             request_hash=_text(_keys(d, {"request_hash", "kind"})["request_hash"], 80), kind=d["kind"])),
         ("POST", "/api/settings"): settings,
