@@ -271,7 +271,9 @@ class ArtistService:
 
     def requests(self) -> list[dict]:
         mine = {t["file_id"]: t for t in self.my_tracks()}
-        issued = {(g["listener_agent"], g["file_id"], g["kind"]) for g in self.issued()}
+        history = self.issued()
+        rentals = {g["rental_request"] for g in history if g.get("rental_request")}
+        issued = {(g["listener_agent"], g["file_id"], g["kind"]) for g in history}
         out = []
         for b in self._inbox():
             track = mine.get(b.get("file_id"))
@@ -280,7 +282,8 @@ class ArtistService:
             out.append({"request_hash": b["request_hash"], "listener_agent": b["listener_agent"],
                         "file_id": b["file_id"], "track_title": track["title"], "kind": b.get("kind"),
                         "note": str(b.get("note", ""))[:500], "received_at": b["received_at"],
-                        "granted": (b["listener_agent"], b["file_id"], b.get("kind")) in issued})
+                        "granted": b["request_hash"] in rentals if str(b.get("note", "")).startswith("Rental 24h ")
+                        else (b["listener_agent"], b["file_id"], b.get("kind")) in issued})
         return out
 
     def grant(self, *, request_hash: str, kind: str) -> dict:
@@ -291,6 +294,12 @@ class ArtistService:
         request = next((r for r in self._inbox() if r["request_hash"] == request_hash), None)
         if request is None:
             raise ArtistError("unknown access request")
+        rental = str(request.get("note", "")).startswith("Rental 24h ")
+        if rental:
+            if kind != "stream" or request.get("kind") != "stream":
+                raise ArtistError("rentals only allow streaming")
+            if any(g.get("rental_request") == request_hash for g in self.issued()):
+                raise ArtistError("rental already granted")
         file_id = file_key(request["file_id"])
         d = self.files / file_id
         if not (d / "track.json").is_file():
@@ -311,5 +320,7 @@ class ArtistService:
             "grant_json": canonical(grant).decode()})
         log = self.issued()
         log.append({"listener_agent": listener_agent, "file_id": file_id, "kind": kind, "issued_at": int(time.time())})
+        if rental:
+            log[-1]["rental_request"] = request_hash
         _atomic_json(self._issued_log(), log[-5000:])
         return {"granted": True, "kind": kind, **outcome}
