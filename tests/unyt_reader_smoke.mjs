@@ -2,23 +2,24 @@
 import assert from 'node:assert/strict';
 import { AdminWebsocket, AppWebsocket, encodeHashToBase64 } from '@holochain/client';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+
 import { createInterface } from 'node:readline';
 
 const cell = [new Uint8Array(39).fill(1), new Uint8Array(39).fill(2)];
-const config = { adminPort: 1234, appPort: 1235, appId: 'test',
+const config = { index: '0', adminPort: 1234, appPort: 1235, appId: 'test',
   dna: encodeHashToBase64(cell[0]), recipient: encodeHashToBase64(cell[1]) };
 if (process.argv[2] === 'fixture') {
   AdminWebsocket.connect = async () => ({
     issueAppAuthenticationToken: async () => ({ token: [1] }),
     authorizeSigningCredentials: async (id, scope) => {
       assert.deepEqual(id, cell);
-      assert.deepEqual(scope, { type: 'listed', value: [['transactor', 'get_history'], ['transactor', 'get_status']] });
+      assert.deepEqual(scope, { type: 'listed', value: [['transactor', 'get_history'], ['transactor', 'get_status'], ['transactor', 'get_ledger']] });
     }, client: { close() {} }
   });
   AppWebsocket.connect = async () => ({
     appInfo: async () => ({ installed_app_id: 'test', cell_info: { alliance: [{ value: { cell_id: cell } }] } }),
     callZome: async ({ fn_name, payload }) => {
+      if (fn_name === 'get_ledger') return { balance: { '0': '54.20', '1': '37' } };
       if (fn_name === 'get_status') return { status: ['paid', 'sale', 'album'].includes(payload) ? 'Completed' : 'Unavailable' };
       assert.equal(fn_name, 'get_history');
       const tx = id => ({ id, tx_type: 'Accept', creator: config.recipient,
@@ -34,7 +35,9 @@ if (process.argv[2] === 'fixture') {
   try {
     const lines = createInterface({ input: child.stdout });
     child.stdin.write(JSON.stringify(config) + '\n');
-    const result = await Promise.race([once(lines, 'line'), once(child, 'exit').then(() => null)]);
+    const iterator = lines[Symbol.asyncIterator]();
+    const result = [(await iterator.next()).value];
+    assert.deepEqual(JSON.parse((await iterator.next()).value), {balance:'54.20'});
     assert.ok(result);
     assert.deepEqual(JSON.parse(result[0]).map(row => row.accept.id), ['paid', 'sale', 'album']);
   } finally {

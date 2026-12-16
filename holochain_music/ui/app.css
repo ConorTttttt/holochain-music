@@ -343,3 +343,23 @@ a { color: var(--accent); }
 .payment-panel .payment-error { color: var(--text); font-weight: 600; }
 .payment-panel .actions { justify-content: flex-start; }
 .payment-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Artist earnings */
+.earnings, .earn-body, .earn-grid, .earn-charts, .earn-ranks { display: grid; min-width: 0; gap: 16px; }
+.earn-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.earn-tools select { min-width: 0; max-width: 100%; }
+.earn-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.earn-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr)); }
+.earn-metric { display: grid; gap: 6px; padding: 20px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); }
+.earn-metric:first-child { background: linear-gradient(130deg, var(--panel-2), var(--panel)); border-color: var(--accent); }
+.earn-metric:first-child strong { color: var(--accent); }
+.earn-metric strong { font-size: clamp(22px, 2.4vw, 34px); letter-spacing: -.04em; }
+.earnings { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.earnings h2 { margin: 0; font-size: 17px; }
+.earnings .payment-panel { align-content: start; }
+.earnings input, .earn-bar progress { width: 100%; accent-color: var(--accent); }
+.earn-bar progress { height: 9px; }
+.earn-ranks { max-height: 310px; overflow-y: auto; padding-right: 6px; }
+.earn-sale { border-top: 1px solid var(--line); padding-top: 12px; }
+.earn-sale summary strong { float: right; color: var(--text); margin-left: 8px; }
+.earn-sale p { clear: both; padding-top: 8px; font-size: 13px; }

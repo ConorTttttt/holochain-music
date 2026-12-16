@@ -13,7 +13,7 @@ been performed.
    existing admin and app ports, alliance cell DNA and recipient agent key.
    No wallet seed or payment credentials go in Music. The helper uses the
    conductor admin interface at startup for one app token and a signing
-   capability limited to transactor get_history and get_status. This requires
+   capability limited to transactor get_history, get_status and get_ledger. This requires
    a trusted computer and conductor. A packaged Unyt app may not expose these
    interfaces. Do not expose ports publicly.
 2. From the Music source root with Node 22 or 24 run
@@ -142,3 +142,26 @@ Permanent licences. Open a receipt and use Save receipt to keep a text copy.
 Match its memo to Unyt history for payment evidence. A receipt represents
 artist confirmation, including manual approval, and is not independent proof
 of settlement. Album tracks share a single total and reference.
+
+## Artist earnings
+
+Open Artist Studio → Earnings while Music is connected. Refresh to load a
+new snapshot. Select the receiving account, period and order type. Periods
+are rolling 24-hour days ending at the snapshot time. The sales journal
+starts with automatic verifications made after this update. Keep the
+unyt-rentals.sqlite3 file with the artist profile. Do not delete or reset it.
+
+- Verified gross is the incoming amount before fees and revenue sharing.
+  Only matched completed payments count. Earlier reservations lack price
+  snapshots. Tips, manual approvals, gifts and pending orders are excluded.
+- Track rankings combine paid rentals and single-track purchases. Album
+  purchases count once for the album. The dashboard does not allocate them
+  to the individual tracks. Open a sale to see the memo and issue status.
+- A reserved payment is included in gross even if licence delivery needs
+  review. Investigate it before retrying. Issued can include queued delivery.
+- The pending panel lists outstanding paid requests across all periods.
+  The Sandbox balance is the whole selected wallet unit, including unrelated
+  activity. Only the configured account has a live balance. Samples older
+  than 90 seconds at refresh are shown as unavailable.
+- The collaborator slider is a local estimate on gross income. It sends
+  no transfers and makes no changes to Smart Agreements.

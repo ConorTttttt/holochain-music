@@ -241,6 +241,10 @@ class Verification(unittest.TestCase):
         RentalVerifier(artist, self.config).reconcile([self.row])
         RentalVerifier(artist, self.config).reconcile([self.row])
         self.assertEqual(send.call_count, 2)
+        from holochain_music.earnings import dashboard
+        artist.my_albums = Mock(return_value=[dict(album_id=aid, title="Two tracks")])
+        album_sale, = dashboard(artist)["sales"]
+        self.assertEqual((album_sale["title"], album_sale["price"]), ("Two tracks", "12"))
         for call in send.call_args_list:
             data = call.kwargs["grant"]
             fid = data["file_id"]
@@ -262,3 +266,33 @@ class Verification(unittest.TestCase):
         self.assertIsNotNone(match_payment(self.row, self.request, self.policy, time.time()))
         self.policy.pop("track_prices")
         self.assertIsNone(match_payment(self.row, self.request, self.policy, time.time()))
+
+    def test_artist_earnings(self):
+        from holochain_music.earnings import dashboard
+        self.request["track_title"] = "Morning"
+        verifier = RentalVerifier(self.artist, self.config)
+        empty = dashboard(self.artist, verifier)
+        self.assertEqual(empty["sales"], [])
+        self.assertEqual(len(empty["pending"]), 1)
+        self.assertIsNone(empty["balance"])
+        verifier.reconcile([self.row])
+        verifier.reconcile([self.row])
+        result = dashboard(self.artist, verifier)
+        sale, = result["sales"]
+        self.assertEqual(result["pending"], [])
+        self.assertEqual((sale["title"], sale["product"], sale["price"], sale["state"]),
+                         ("Morning", "Rental", "2.50", "issued"))
+        self.assertEqual(sale["settled"], self.accept["timestamp"] // 1000000)
+        self.assertNotIn(self.commit["creator"], json.dumps(result))
+        self.artist.me = "different-artist"
+        self.assertEqual(dashboard(self.artist)["sales"], [])
+
+    def test_failed_delivery_still_counts_verified_sale_once(self):
+        from holochain_music.earnings import dashboard
+        self.request["track_title"] = "Morning"
+        self.artist.grant.side_effect = OSError("interrupted")
+        with self.assertRaises(OSError):
+            self.verify()
+        self.verify()
+        sale, = dashboard(self.artist)["sales"]
+        self.assertEqual(sale["state"], "reserved")

@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from .app import AppError, MusicApp, USER_ERRORS
 from .artwork import ALBUM_ID, ArtworkError
+from .earnings import dashboard
 
 MAX_BODY = 16 * 1024
 UI = Path(__file__).with_name("ui")
@@ -139,6 +140,8 @@ def routes(app: MusicApp) -> dict:
         ("POST", "/api/artist/albums"): online(noargs(lambda: {"albums": app.artist.my_albums()})),
         ("POST", "/api/artist/publish"): publish,
         ("POST", "/api/artist/tracks"): online(noargs(lambda: {"tracks": app.artist.my_tracks()})),
+        ("POST", "/api/artist/earnings"): online(noargs(lambda: dashboard(
+            app.artist, getattr(app, "rental_verifier", None), getattr(app, "rental_error", None)))),
         ("POST", "/api/artist/requests"): online(noargs(lambda: {
             "requests": app.artist.requests(),
             "verification": (app.rental_verifier.status if getattr(app, "rental_verifier", None)

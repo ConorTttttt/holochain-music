@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import closing
 from decimal import Decimal
 from .orders import album_token
+from .earnings import create_journal, record_sale
 import json
 import logging
 from pathlib import Path
@@ -108,6 +109,7 @@ class RentalVerifier:
         self.status = "Starting Unyt Sandbox reader"
         self.worker = threading.Thread(target=self.run, daemon=True)
         self.proc = None
+        self.balance = None
 
     def reconcile(self, rows):
         requests = self.artist.requests()
@@ -117,20 +119,24 @@ class RentalVerifier:
             db.execute("""CREATE TABLE IF NOT EXISTS rentals (
                 request TEXT PRIMARY KEY, acceptance TEXT UNIQUE, commitment TEXT UNIQUE,
                 memo TEXT UNIQUE, state TEXT NOT NULL)""")
+            create_journal(db)
             for req in requests:
                 if self.stopping.is_set():
                     return
-                matches = [m for row in rows if (m := match_payment(row, req, self.policy, time.time()))]
+                matches = [(m, row["accept"]) for row in rows if (m := match_payment(row, req, self.policy, time.time()))]
                 if len(matches) != 1 or not req.get("request_hash"):
                     continue
-                if references[matches[0][2]] != 1:
+                payment, accepted = matches[0]
+                if references[payment[2]] != 1:
                     continue
                 key = req["request_hash"]
                 # Commit the reservation before any external side effect. An
                 # interrupted delivery stays reserved for operator review.
                 with db:
                     inserted = db.execute("INSERT OR IGNORE INTO rentals VALUES (?,?,?,?,'reserved')",
-                                          (key, *matches[0])).rowcount
+                                          (key, *payment)).rowcount
+                    if inserted:
+                        record_sale(db, self.policy, req, accepted)
                 if not inserted:
                     continue
                 self.artist.grant(request_hash=key, kind=req["kind"], verified=True)
@@ -154,6 +160,12 @@ class RentalVerifier:
                             break
                         try:
                             data = json.loads(line)
+                            if isinstance(data, dict) and "balance" in data:
+                                value = data["balance"]
+                                self.balance = (dict(amount=value, at=int(time.time())) if isinstance(value, str)
+                                                and re.fullmatch(r"-?[0-9]{1,30}(?:\.[0-9]{1,18})?", value)
+                                                else None)
+                                continue
                             if not isinstance(data, list):
                                 raise ValueError("Unavailable history")
                             self.reconcile(data)

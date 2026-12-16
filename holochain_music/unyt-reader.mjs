@@ -20,7 +20,7 @@ const cell = info.cell_info.alliance.map(c => c.value.cell_id).find(id =>
   id && encodeHashToBase64(id[0]) === config.dna && encodeHashToBase64(id[1]) === config.recipient);
 if (!cell || info.installed_app_id !== config.appId) throw Error('Wrong Unyt account or DNA');
 await admin.authorizeSigningCredentials(cell, {
-  type: 'listed', value: [['transactor', 'get_history'], ['transactor', 'get_status']]
+  type: 'listed', value: [['transactor', 'get_history'], ['transactor', 'get_status'], ['transactor', 'get_ledger']]
 });
 await admin.client.close();
 const read = (fn_name, payload) => app.callZome({
@@ -48,5 +48,12 @@ for (;;) {
   } catch {
     process.stdout.write('null\n');
   }
+  // A ledger outage must not block processing of accepted payments.
+  let balance = null;
+  try {
+    const ledger = await read('get_ledger', null);
+    balance = ledger.balance?.[config.index] ?? null;
+  } catch { /* keep the balance unavailable */ }
+  process.stdout.write(JSON.stringify({ balance }) + '\n');
   await sleep(30000);
 }

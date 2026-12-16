@@ -111,5 +111,37 @@ with sync_playwright() as pw:
         assert page.get_by_text('Save receipt',exact=True).is_visible()
         assert not page.get_by_text('Oak', exact=True).count()
         page.evaluate("fixture.tracks=[{title:'Under the Pines',file_id:'f',key:'artist:1',artist_agent:'artist',artist_name:'Mira',duration_ms:180000}];fixture.albums=[];fixture.profile.biography='Ambient music'")
+        page.evaluate("""() => {
+          const a={dna:'networkA',recipient:'artist',symbol:'HF',unit_index:'0'};
+          const now=1750000000;
+          const sale=(product,price,n)=>({...a,product,price,settled:now-60,title:'River '+n,
+            release_id:String(n),memo:'a'.repeat(32),state:'issued'});
+          fixture.sales=[sale('Purchase','1.100001',1),sale('Rental','2.20',1),
+            {...sale('Album','12',2),state:'reserved'}, {...sale('Rental','8',3),dna:'networkB'},
+            {...sale('Rental','4',4),settled:now-86400*60}];
+          Object.assign(fixture,{as_of:now,account:a,balance:{amount:'60.04',at:now},
+            status:'Connected',pending:[{title:'Incoming track',product:'Purchase',received:now}]});
+          earningsFilter.days='30';earningsFilter.product='';earningsFilter.account='';
+        }""")
+        page.locator('[data-view="earnings"]').click()
+        gross = page.locator('.earn-metric').first.locator('strong')
+        assert gross.inner_text() == '15.300001 HF'
+        assert page.get_by_text('60.04 HF',exact=True).is_visible()
+        assert page.get_by_text('1 delivery needs review').is_visible()
+        assert page.locator('.earn-sale').count() == 3
+        assert page.locator('.earn-ranks .earn-bar').count() == 2
+        assert page.get_by_text('Incoming track').is_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.get_by_label('Period',exact=True).select_option('0')
+        assert gross.inner_text() == '19.300001 HF'
+        page.get_by_label('Order type').select_option('Album')
+        assert gross.inner_text() == '12.00 HF'
+        page.get_by_label('Collaborator percentage').fill('25')
+        assert page.get_by_text('Collaborators 25% · 3.00 HF').is_visible()
+        page.get_by_label('Receiving account').select_option(index=1)
+        assert gross.inner_text() == '0.00 HF'
+        page.get_by_label('Order type').select_option('')
+        assert gross.inner_text() == '8.00 HF'
+        assert page.locator('.earn-metric').last.locator('strong').inner_text() == 'Unavailable'
     assert not errors, errors
     b.close()

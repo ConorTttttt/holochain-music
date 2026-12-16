@@ -900,6 +900,123 @@ function rentalRequest(r, verification) {
       el('button', { class: 'btn primary', type: 'button', text: buy ? 'Review permanent purchase' : 'Review and grant 24 h', onclick: () => approve(r, r.kind) })) : null);
 }
 
+// Keep different networks, receiving accounts and unit indexes separate.
+const accountKey = a => JSON.stringify([a.dna, a.recipient, a.unit_index, a.symbol]);
+const earningsFilter = { days: '30', account: '', product: '', share: 20 };
+function formatRevenue(n) {
+  return (n / 1000000n).toLocaleString() + '.' +
+    String(n % 1000000n).padStart(6, '0').replace(/0+$/, '').padEnd(2, '0');
+}
+
+function earningsView(data) {
+  const accounts = new Map();
+  for (const a of [data.account, ...data.sales]) if (a) accounts.set(accountKey(a), a);
+  const filter = earningsFilter;
+  if (!accounts.has(filter.account)) filter.account = accounts.keys().next().value || '';
+  const body = el('div', { class: 'earn-body' });
+  const select = (name, key, options) => {
+    const control = el('select', { class: 'btn', 'aria-label': name, onchange: () => {
+      filter[key] = control.value;
+      draw();
+    } }, ...options.map(([value, text]) => el('option', { value, text })));
+    control.value = filter[key];
+    return control;
+  };
+  const stamp = seconds => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const short = id => id.length > 16 ? id.slice(0, 8) + '…' + id.slice(-6) : id;
+  const kinds = [['Rental', 'Rentals'], ['Purchase', 'Track purchases'], ['Album', 'Album purchases']];
+  const heading = el('div', { class: 'earn-tools' },
+    accounts.size ? select('Receiving account', 'account', [...accounts].map(([key, a]) =>
+      [key, a.symbol + ' · ' + short(a.dna) + ' / ' + short(a.recipient) + ' · #' + a.unit_index])) : null,
+    select('Period', 'days', [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['0', 'All time']]),
+    select('Order type', 'product', [['', 'All orders'], ...kinds]),
+    el('button', { class: 'btn', type: 'button', text: 'Refresh', onclick: () => show('earnings') }));
+  function draw() {
+    const account = accounts.get(filter.account);
+    const cash = n => formatRevenue(n) + (account ? ' ' + account.symbol : '');
+    const since = filter.days === '0' ? 0 : data.as_of - Number(filter.days) * 86400;
+    const rows = data.sales.filter(s => accountKey(s) === filter.account && s.settled >= since &&
+      (!filter.product || filter.product === s.product));
+    const total = rows.reduce((sum, s) => sum + micros(s.price), 0n);
+    const review = rows.filter(s => s.state !== 'issued').length;
+    const balance = data.account && accountKey(data.account) === filter.account && data.balance;
+    const fresh = balance && data.as_of - balance.at <= 90;
+    const metric = (title, value, hint) => el('section', { class: 'earn-metric' },
+      el('span', { class: 'muted', text: title }), el('strong', { text: value }), el('span', { class: 'muted', text: hint }));
+    const overview = el('div', { class: 'earn-grid' },
+      metric('Verified gross', account ? cash(total) : '—', 'Before fees and splits'),
+      metric('Paid orders', String(rows.length), review === 1 ? '1 delivery needs review' : review ? review + ' deliveries need review' : 'Albums count once'),
+      metric('Unyt balance', fresh ? balance.amount + ' ' + account.symbol : 'Unavailable',
+        fresh ? 'Account total · ' + stamp(balance.at) : 'Refresh with the Sandbox reader connected'));
+    const releases = new Map();
+    for (const s of rows) {
+      const key = (s.product === 'Album' ? 'Album' : 'Track') + s.release_id;
+      const entry = releases.get(key) || { title: s.title, type: s.product === 'Album' ? 'Album' : 'Track', amount: 0n, orders: 0 };
+      entry.amount += micros(s.price);
+      entry.orders++;
+      releases.set(key, entry);
+    }
+    const ranked = [...releases.values()].sort((a, b) => Number(b.amount - a.amount));
+    const bar = (name, value, detail, maximum) => el('div', { class: 'earn-bar' },
+      el('div', { class: 'payment-heading' }, el('span', { text: name }), el('strong', { text: cash(value) })),
+      el('progress', { 'aria-label': name, max: 10000, value: maximum ? Number(value * 10000n / maximum) : 0 }),
+      el('small', { class: 'muted', text: detail }));
+    const panel = (title, ...content) => el('section', { class: 'payment-panel' }, el('h2', { text: title }), ...content);
+    const performance = el('div', { class: 'earn-charts' },
+      panel('Income by type', ...kinds.map(([kind, label]) => {
+        const sales = rows.filter(s => s.product === kind);
+        const gross = sales.reduce((sum, s) => sum + micros(s.price), 0n);
+        return bar(label, gross, sales.length + (sales.length === 1 ? ' order · ' : ' orders · ') + (total ? Number(gross * 1000n / total) / 10 : 0) + '%', total);
+      })),
+      panel('Release performance', ranked.length ? el('div', { class: 'earn-ranks' },
+        ...ranked.map(r => bar(r.title, r.amount, r.type + ' · ' + r.orders + (r.orders === 1 ? ' order' : ' orders'), ranked[0].amount))) :
+        el('p', { class: 'muted', text: 'No verified sales in this selection.' })));
+    const pending = panel('Pending requests · ' + data.pending.length,
+      el('p', { class: 'muted', text: 'All accounts and dates. Requests are excluded from earnings until verified.' }),
+      ...data.pending.slice(0, 5).map(p => el('div', { class: 'payment-heading' },
+        el('span', { text: p.title }), el('small', { class: 'muted', text: p.product + ' · ' + stamp(p.received) }))),
+      el('button', { class: 'btn', type: 'button', text: 'View access requests', onclick: () => show('requests') }));
+    const estimate = el('output', { class: 'payment-total' });
+    const share = el('input', { type: 'range', min: 0, max: 100, value: filter.share, 'aria-label': 'Collaborator percentage',
+      oninput: () => { filter.share = Number(share.value); updateSplit(); } });
+    function updateSplit() {
+      const cut = total * BigInt(filter.share) / 100n;
+      estimate.replaceChildren(el('span', { text: 'Artist ' + (100 - filter.share) + '% · ' + cash(total - cut) }),
+        el('span', { text: 'Collaborators ' + filter.share + '% · ' + cash(cut) }));
+    }
+    updateSplit();
+    const split = panel('Split preview', el('p', { class: 'muted', text: 'Estimate on selected gross sales. This does not move funds or create a Smart Agreement.' }), share, estimate);
+    const history = panel('Sales history');
+    if (account) history.append(el('details', {},
+      el('summary', { text: 'Receiving account details' }),
+      el('span', { class: 'mono', text: 'Network ' + account.dna }),
+      el('span', { class: 'mono', text: 'Recipient ' + account.recipient }),
+      el('span', { class: 'mono', text: account.symbol + ' · unit index ' + account.unit_index })));
+    if (!rows.length) history.append(el('p', { class: 'muted', text: 'Try another period or order type.' }));
+    let offset = 0;
+    const more = el('button', { class: 'btn', type: 'button', text: 'Show more', onclick: nextPage });
+    function nextPage() {
+      more.remove();
+      for (const s of rows.slice(offset, offset + 25)) {
+        history.append(el('details', { class: 'earn-sale' },
+          el('summary', {}, el('span', { text: s.title + ' · ' + s.product }), el('strong', { text: cash(micros(s.price)) })),
+          el('p', { text: stamp(s.settled) + ' · ' + (s.state === 'issued' ? 'Licence issued or queued' : 'Payment verified · review delivery') }),
+          el('span', { class: 'mono', text: 'Unyt memo · ' + s.product + ' ' + s.memo }),
+          el('span', { class: 'mono', text: 'Release · ' + s.release_id })));
+      }
+      offset += 25;
+      if (offset < rows.length) history.append(more);
+    }
+    nextPage();
+    body.replaceChildren(overview, performance, el('div', { class: 'earn-charts' }, pending, split), history);
+  }
+  draw();
+  return [el('h1', { text: 'Artist earnings' }),
+    el('p', { class: 'sub', text: 'Unyt Sandbox · ' + data.status + ' · Updated ' + stamp(data.as_of) }),
+    el('div', { class: 'earnings' }, heading, body,
+      el('p', { class: 'muted', text: 'Includes automatic verifications recorded on this installation since the earnings journal was added. Earlier sales, manual approvals and tips are excluded.' }))];
+}
+
 let inboxSnapshot;
 const views = {
   async browse() {
@@ -1038,6 +1155,11 @@ const views = {
     return [el('h1', { text: 'Artist studio' }), el('h2', { text: '1. Your profile' }), el('div', { class: 'card' }, profile),
       el('h2', { text: '2. Create an album (optional)' }), el('div', { class: 'card' }, albumForm),
       el('h2', { text: '3. Publish a track' }), el('div', { class: 'card' }, form)];
+  },
+  async earnings() {
+    if (!state.online) return [el('h1', { text: 'Artist earnings' }),
+      el('p', { class: 'empty', text: 'Connect to Holochain to load earnings and access requests.' })];
+    return earningsView(await api('/api/artist/earnings', {}));
   },
   async mytracks() {
     const { tracks } = await api('/api/artist/tracks', {});
