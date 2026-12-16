@@ -154,7 +154,7 @@ def issue_content_grant(
 def issue_personal_licence(
     *, owner_signer: Ed25519PrivateKey, owner_agent: str,
     listener_agent: str, recipient_public: bytes,
-    signed_manifest: dict, content_key: bytes,
+    signed_manifest: dict, content_key: bytes, licence_id: str | None = None,
 ) -> dict:
     """Owner grants one listener a *non-expiring* personal-use licence.
 
@@ -184,8 +184,11 @@ def issue_personal_licence(
         "manifest_sha256": digest, "recipient_key_hex": recipient_public.hex(),
         "ephemeral_key_hex": ephemeral.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex(),
         "salt_b64": b64(salt), "nonce_b64": b64(nonce), "issued_at": int(time.time()),
-        "licence_id": os.urandom(16).hex(), "terms": LICENCE_TERMS,
+        "licence_id": licence_id if licence_id is not None else os.urandom(16).hex(), "terms": LICENCE_TERMS,
     }
+    if not isinstance(body["licence_id"], str) or len(body["licence_id"]) != 32 or any(
+            c not in _HEX for c in body["licence_id"]):
+        raise ContentGrantError("invalid licence ID")
     context = _licence_context(body)
     try:
         wrapped = AESGCM(_key(ephemeral.exchange(recipient), salt, context)).encrypt(nonce, content_key, context)
@@ -284,3 +287,4 @@ def unwrap_content_grant(
         if isinstance(exc, ContentGrantError):
             raise
         raise ContentGrantError("invalid grant encoding or cryptographic field") from exc
+

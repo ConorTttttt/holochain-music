@@ -31,6 +31,7 @@ from .keys import KeyStore
 from .library import Library, LibraryError, _atomic_json, file_key
 from .paths import AppPaths
 from .outbox import Outbox
+from .orders import album_token
 from .player import Player, SessionSpec
 from .streaming import Download
 
@@ -335,6 +336,18 @@ class MusicApp:
             raise AppError("track not found in the catalogue")
         validate_track(record.body, author=artist)
         file_id, digest = record.body["file_id"], record.body["manifest_sha256"]
+        album = []
+        if note.startswith("Album "):
+            aid = record.body["album_id"]
+            album = [t for t in self.catalogue.artist_tracks(artist) if aid and t["album_id"] == aid]
+            ids = sorted(t["file_id"] for t in album)
+            if (kind != "perpetual-personal" or file_id not in ids or len(ids) < 2
+                    or not note.startswith("Album " + album_token(aid, ids) + " ")):
+                raise AppError("album contents changed, reload the artist page")
+            for fid in ids:
+                saved = self.library.meta(fid) or {}
+                if saved.get("grant_kind") == "perpetual-personal" or saved.get("rental_note"):
+                    raise AppError("album contains an owned track or a pending order")
         existing = self.library.meta(file_id)
         if existing and existing.get("rental_note") and existing["rental_note"] != note:
             raise AppError("another payment request is pending for this track")
@@ -350,10 +363,21 @@ class MusicApp:
         outcome = self.outbox.deliver("send_access_request", owner=artist, request={
             "file_id": file_id, "manifest_sha256": digest,
             "x25519_public_hex": self.keys.listener_public_hex(), "kind": kind, "note": note[:500]})
+        for track in album:
+            fid = track["file_id"]
+            if fid == file_id:
+                continue
+            if self.library.meta(fid) is None:
+                self.library.add_pending(fid, dict(track_key=track["key"], title=track["title"],
+                    track_id=track["key"].split(":")[-1], artist_agent=artist, album_id=track["album_id"],
+                    artist_name=track.get("artist_name"), duration_ms=track["duration_ms"],
+                    listener_agent=self.agent))
+            self.library.update_meta(fid, rental_note=note, requested=kind,
+                                     request_queued=bool(outcome.get("queued")))
         self.library.update_meta(file_id, requested=kind,
                                  rental_note=note[:500] if (
                                      (kind == "stream" and note.startswith("Rental 24h ")) or
-                                     (kind == "perpetual-personal" and note.startswith("Purchase WAV "))
+                                     (kind == "perpetual-personal" and note.startswith(("Purchase WAV ", "Album ")))
                                  ) else None,
                                  requested_at=int(time.time()),
                                  request_queued=bool(outcome.get("queued")))
@@ -380,7 +404,7 @@ class MusicApp:
                 playable = False
             out.append({k: m.get(k) for k in ("file_id", "track_key", "title", "artist_name", "artist_agent",
                                               "album_title", "album_id", "duration_ms", "track_number",
-                                              "grant_kind", "requested", "rental_note", "request_queued", "complete")}
+                                              "grant_kind", "requested", "purchase_receipt", "rental_note", "request_queued", "complete")}
                        | {"playable": playable, "grant_expires_at": expires,
                           "offline_ready": bool(m.get("complete")) and m.get("grant_kind") == "perpetual-personal",
                           "download": d.progress() if d else None})

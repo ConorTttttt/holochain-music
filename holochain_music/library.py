@@ -27,10 +27,13 @@ from holochain_storage.package import (
     StorageError, _assert_manifest, _verify_signed, canonical, manifest_digest, object_path, verify_package,
 )
 
+from .orders import receipt
+
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 MAX_PLAYLISTS = 200
 MAX_PLAYLIST_TRACKS = 1000
 MAX_HISTORY = 200
+
 
 
 class LibraryError(RuntimeError):
@@ -125,8 +128,10 @@ class Library:
                 return
             _atomic_json(d / "grant.json", grant)
             pending = current.get("rental_note") or ""
-            keep_purchase = kind == "stream" and pending.startswith("Purchase WAV ")
-            self.update_meta(file_id, grant_kind=kind, rental_note=pending if keep_purchase else None,
+            keep_purchase = kind == "stream" and pending.startswith(("Purchase WAV ", "Album "))
+            proof = receipt(pending, grant) if kind == "perpetual-personal" else None
+            self.update_meta(file_id, grant_kind=kind, purchase_receipt=proof or current.get("purchase_receipt"),
+                             rental_note=pending if keep_purchase else None,
                              grant_received_at=int(time.time()))
 
     def update_meta(self, file_id: str, **fields) -> None:

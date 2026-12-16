@@ -153,6 +153,8 @@ function trackActions(fileId, catalogueRow, offer) {
   const item = libraryById.get(fileId);
   const box = el('div', { class: 'actions' });
   const pendingBuy = item?.rental_note?.startsWith('Purchase WAV ');
+  if (item?.rental_note?.startsWith('Album ') && !item.playable)
+    return el('span', { class: 'badge', text: 'Album order pending' });
   if (offer?.buy && catalogueRow.artist_agent !== state.agent && item?.grant_kind !== 'perpetual-personal' &&
       (!item?.rental_note || pendingBuy)) box.append(rentalControl(catalogueRow, offer.buy, item));
   if (item && item.playable) {
@@ -207,24 +209,25 @@ function list(rows, empty) {
 }
 
 // Collection membership, rights and local availability remain independent.
-// Filters use only fields the local backend actually reports; payment history,
-// verified purchase records and subscription terms do not yet exist here.
+// Confirmed purchases are a subset of permanent licences.
 const libraryFilters = { scope: 'all', query: '', sort: 'default' };
 const libraryScopes = [
   ['all', 'All music'], ['songs', 'Songs'], ['albums', 'Albums'],
-  ['licences', 'Permanent licences'], ['temporary', 'Temporary access'],
+  ['purchased', 'Purchased Music'], ['licences', 'Permanent licences'], ['temporary', 'Temporary access'],
   ['offline', 'Offline'], ['requests', 'Access requests']
 ];
 const libraryScopeNotes = {
   all: 'Your locally represented collection. Saved or requested does not mean purchased or playable.',
   songs: 'Songs represented in your local library, including currently unavailable items.',
   albums: 'Albums represented by local track metadata. Unavailable tracks remain listed.',
+  purchased: 'Artist-confirmed orders. Album receipts share one total and reference. Check settlement in Unyt history.',
   licences: 'Permanent personal-use licences, including artist grants. This is not a verified purchase history.',
   temporary: 'Time-limited streaming access. Rental and subscription payments are not yet distinguished.',
   offline: 'App-managed downloads are separate from exported WAV files. Verify offline readiness explicitly; a stored Complete flag alone is not proof.',
   requests: 'Locally recorded access requests. Declined decisions are not yet synchronised into this view.'
 };
 function matchesLibraryScope(track, scope) {
+  if (scope === 'purchased') return track.grant_kind === 'perpetual-personal' && !!track.purchase_receipt;
   if (scope === 'licences') return track.grant_kind === 'perpetual-personal';
   if (scope === 'temporary') return track.grant_kind === 'stream';
   if (scope === 'offline') return track.offline_ready === true ||
@@ -261,6 +264,11 @@ function renderLibraryView() {
     count.textContent = rows.length + (rows.length === 1 ? ' track' : ' tracks');
     if (libraryFilters.scope === 'offline') {
       results.replaceChildren(renderOfflineDashboard(rows));
+      return;
+    }
+    if (libraryFilters.scope === 'purchased') {
+      results.replaceChildren(list(rows.map(t => el('article', {}, trackRow(t, t.file_id, null), receiptCard(t))),
+        q ? 'No purchases match your search.' : 'Your confirmed purchases will appear here.'));
       return;
     }
     if (libraryFilters.scope !== 'albums') {
@@ -589,15 +597,88 @@ function purchaseOffer(bio, tip) {
   return parsed && { ...parsed, purchase: true };
 }
 
+function priceTable(raw) {
+  const rates = new Map();
+  for (const line of (raw || '').split(/\r?\n/)) {
+    const m = /^Unyt (track [a-f0-9]{64}|album [a-f0-9]{32}) (\S+)$/.exec(line);
+    if (m && rentalOffer('Unyt rental 24h: ' + m[2] + ' HF', {})) rates.set(m[1], m[2]);
+  }
+  return rates;
+}
+
+// Use millionths so the comparison is exact even for fractional units.
+function micros(value) {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
+function trackPrice(buy, rates, track) {
+  if (!buy) return null;
+  const [price, unit] = buy.amount.split(' ');
+  return { ...buy, amount: (rates.get('track ' + track.file_id) || price) + ' ' + unit };
+}
+
+function albumTotal(members, rates, fallback) {
+  return members.reduce((sum, t) => sum + micros(rates.get('track ' + t.file_id) || fallback), 0n);
+}
+
+async function albumCheckout(album, members, rates, buy) {
+  const price = rates.get('album ' + album.album_id);
+  if (!price || !buy || members.length < 2) return null;
+  const [base, unit] = buy.amount.split(' ');
+  const total = albumTotal(members, rates, base);
+  if (micros(price) >= total) return null;
+  const sorted = [...members].sort((a, b) => a.file_id < b.file_id ? -1 : 1);
+  const ids = sorted.map(t => t.file_id);
+  if (new Set(ids).size !== ids.length) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ids.join(',')));
+  const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+  const token = album.album_id + '.' + hash;
+  const items = ids.map(id => libraryById.get(id));
+  if (items.some(t => t?.grant_kind === 'perpetual-personal' ||
+      (t?.rental_note && !t.rental_note.startsWith('Album ' + token + ' ')))) return null;
+  const saved = total - micros(price);
+  const savings = String(saved / 1000000n) + ('.' + String(saved % 1000000n).padStart(6, '0')).replace(/0+$/, '').replace(/\.$/, '');
+  return el('div', { class: 'payment-total' },
+    el('span', { text: members.length + ' tracks · Save ' + savings + ' ' + unit }),
+    rentalControl({ ...sorted[0], title: album.title }, { ...buy, amount: price + ' ' + unit,
+      album: token, count: members.length }, items[0]));
+}
+
+function receiptCard(track) {
+  const r = track.purchase_receipt;
+  const album = r.product === 'Album';
+  const text = [
+    'Unyt Sandbox · Artist-confirmed purchase',
+    track.artist_name + ' — ' + track.title,
+    (album ? 'Album total (shared across tracks)' : 'Track price') + ': ' + r.price + ' ' + r.unit,
+    'Memo: ' + r.product + ' ' + r.reference,
+    'Licence issued: ' + new Date(r.issued_at * 1000).toISOString(),
+    'Licence ID: ' + r.licence_id,
+    'File: ' + track.file_id,
+    'Network: ' + r.network,
+    'Recipient: ' + r.recipient,
+    'Permanent personal use · Check settlement in Unyt history.'
+  ].join('\n');
+  return el('details', { class: 'payment-panel' },
+    el('summary', { text: (album ? 'Album receipt · ' : 'Track receipt · ') + r.price + ' ' + r.unit }),
+    el('pre', { class: 'mono', text }),
+    el('button', { class: 'btn', type: 'button', text: 'Save receipt', onclick: () => {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      el('a', { href: url, download: 'receipt-' + r.licence_id + '.txt' }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } }));
+}
+
 function publicBio(raw, tip, offer) {
   if (!tip) return raw || '';
   const buy = purchaseOffer(raw, tip);
   return tip.biography.split('\n').filter(line =>
-    !(offer && line === 'Unyt rental 24h: ' + offer.amount) &&
+    !/^Unyt (track|album) /.test(line) && !(offer && line === 'Unyt rental 24h: ' + offer.amount) &&
     !(buy && line === 'Unyt purchase: ' + buy.amount)).join('\n').trim();
 }
 
-function paymentProfile(profile) {
+function paymentProfile(profile, tracks = [], albums = []) {
   const raw = profile?.biography || '';
   const tip = sandboxTip(raw);
   const offer = rentalOffer(raw, tip);
@@ -624,9 +705,24 @@ function paymentProfile(profile) {
   const buyAmount = field(buyPrice, '10.00', 15);
   buyAmount.inputMode = 'decimal';
   const buyUnit = field(buySymbol || symbol, 'HF', 12);
+  const rates = priceTable(raw);
+  const overrides = new Map();
+  function override(key, title) {
+    const input = field(rates.get(key) || '', 'Default', 15);
+    input.inputMode = 'decimal';
+    overrides.set(key, input);
+    return label(title, input);
+  }
+  const controls = el('details', {},
+    el('summary', { text: 'Individual prices and album discounts' }),
+    el('p', { class: 'muted', text: 'Blank tracks use the default price. Blank albums are sold track by track. All prices use the purchase unit.' }),
+    ...tracks.filter(t => /^[a-f0-9]{64}$/.test(t.file_id)).map(t => override('track ' + t.file_id, 'Track · ' + t.title)),
+    ...albums.filter(a => tracks.filter(t => t.album_id === a.album_id).length >= 2)
+      .map(a => override('album ' + a.album_id, 'Album total · ' + a.title)));
   const sale = el('div', { class: 'payment-fields' },
     el('div', { class: 'payment-rate' }, label('Purchase price', buyAmount), label('Purchase unit', buyUnit)),
-    el('p', { class: 'muted', text: 'One payment per track for permanent personal use, offline listening and WAV export. Copyright stays with the rights holder. Match purchase_price and the unit in your verifier before publishing.' }));
+    controls,
+    el('p', { class: 'muted', text: 'Permanent personal use, offline listening and WAV export. Copyright stays with the rights holder. Match purchase_price and the unit in your verifier before publishing.' }));
   const unit = field(symbol, 'HF', 12);
   const preview = el('strong');
   const rate = el('div', { class: 'payment-fields' },
@@ -670,6 +766,23 @@ function paymentProfile(profile) {
         if (!purchaseOffer(line, {})) return warn('Enter a positive purchase price and a unit such as HF.', buyAmount);
         if (!rate.hidden && unit.value.trim() !== buyUnit.value.trim()) return warn('Use the same unit for both prices.', buyUnit);
         parts.push(line);
+        const next = new Map(rates);
+        for (const [key, input] of overrides) {
+          const value = input.value.trim();
+          if (!value) next.delete(key);
+          else if (rentalOffer('Unyt rental 24h: ' + value + ' HF', {})) next.set(key, value);
+          else { controls.open = true; return warn('Use a positive price with up to six decimals.', input); }
+        }
+        for (const [key, value] of next) {
+          if (key.startsWith('album ') && overrides.has(key)) {
+            const members = tracks.filter(t => t.album_id === key.slice(6));
+            if (micros(value) >= albumTotal(members, next, buyAmount.value.trim())) {
+              controls.open = true;
+              return warn('Set the album price below the sum of its tracks.', overrides.get(key));
+            }
+          }
+          parts.push('Unyt ' + key + ' ' + value);
+        }
       }
     }
     const biography = parts.filter(Boolean).join('\n');
@@ -686,12 +799,12 @@ function paymentProfile(profile) {
 
 function rentalControl(track, offer, item) {
   const buy = offer.purchase;
-  const terms = `${buy ? 'Purchase WAV' : 'Rental 24h'} ${offer.amount} ${offer.network} ${offer.recipient} `;
+  const terms = `${offer.album ? 'Album ' + offer.album : buy ? 'Purchase WAV' : 'Rental 24h'} ${offer.amount} ${offer.network} ${offer.recipient} `;
   const note = item?.rental_note;
   if (note && (item.track_key !== track.key || !note.startsWith(terms) || !/^[a-f0-9]{32}$/.test(note.slice(terms.length))))
     return el('span', { text: 'Payment terms changed. Check with the artist before paying.' });
   return el('button', { class: 'btn primary', type: 'button',
-    text: (buy ? (note ? 'Review purchase · ' : 'Buy · ') : (note ? 'Review rental · ' : 'Rent 24 h · ')) + offer.amount,
+    text: (offer.album ? (note ? 'Review album · ' : 'Buy album · ') : buy ? (note ? 'Review purchase · ' : 'Buy · ') : (note ? 'Review rental · ' : 'Rent 24 h · ')) + offer.amount,
     onclick: () => {
       const dialog = el('dialog', { class: 'checkout', 'aria-labelledby': 'checkout-title',
         onclose: () => dialog.remove() });
@@ -702,8 +815,8 @@ function rentalControl(track, offer, item) {
       body.append(el('div', { class: 'payment-heading' }, step,
         el('button', { class: 'btn', type: 'button', text: 'Close', onclick: () => dialog.close() })),
         el('h2', { id: 'checkout-title', text: track.title }),
-        el('div', { class: 'payment-total' }, buy ? 'Permanent licence' : '24 h streaming', el('strong', { text: offer.amount })),
-        el('p', { class: 'muted', text: buy ? 'One-time payment for personal use. After the licence arrives, download the track and export a WAV to keep. Copyright stays with the rights holder.' : 'Access starts when the artist issues the licence. Streaming only, with no offline copy.' }),
+        el('div', { class: 'payment-total' }, offer.album ? offer.count + ' permanent licences' : buy ? 'Permanent licence' : '24 h streaming', el('strong', { text: offer.amount })),
+        el('p', { class: 'muted', text: buy ? 'One-time payment for personal use. Download each licensed track and export a WAV to keep. Copyright stays with the rights holder.' : 'Access starts when the artist issues the licence. Streaming only, with no offline copy.' }),
         el('details', {}, el('summary', { text: 'Check payment destination' }),
           el('span', { class: 'mono', text: 'Network ' + offer.network }),
           el('span', { class: 'mono', text: 'Recipient ' + offer.recipient })),
@@ -715,7 +828,7 @@ function rentalControl(track, offer, item) {
         step.textContent = 'Unyt Sandbox · Review payment';
         status.textContent = queued ? 'Request queued. Wait until the artist confirms receipt before paying.' :
           'Request sent. Check Unyt history before paying. Music will check for your licence automatically.';
-        const memo = (buy ? 'Purchase ' : 'Rental ') + id;
+        const memo = (offer.album ? 'Album ' : buy ? 'Purchase ' : 'Rental ') + id;
         const pay = el('a', { class: 'btn primary', target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
           href: offer.href + '&amount=' + encodeURIComponent(offer.amount) + '&memo=' + encodeURIComponent(memo),
           text: 'Review in Unyt Sandbox', onclick: () => {
@@ -766,7 +879,8 @@ function sandboxTip(biography) {
 }
 
 function rentalRequest(r, verification) {
-  const buy = r.note.startsWith('Purchase WAV ');
+  const album = r.note.startsWith('Album ');
+  const buy = album || r.note.startsWith('Purchase WAV ');
   const [, , price, unit, network, recipient, reference] = r.note.split(' ');
   const valid = r.kind === (buy ? 'perpetual-personal' : 'stream') && r.note.split(' ').length === 7 && /^[a-f0-9]{32}$/.test(reference) &&
     sandboxTip('https://link.unyt.dev/' + network + '/pay?to=' + recipient) &&
@@ -776,8 +890,8 @@ function rentalRequest(r, verification) {
   return el('article', { class: 'payment-panel' },
     el('div', { class: 'payment-heading' }, el('strong', { text: r.track_title }),
       el('span', { class: 'badge' + (r.granted ? ' ok' : ''), text: status })),
-    valid ? el('div', { class: 'payment-total' }, buy ? 'Permanent purchase' : 'Requested · 24 h', el('strong', { text: price + ' ' + unit })) : null,
-    valid ? el('div', {}, 'Match this memo in Unyt', el('span', { class: 'mono', text: (buy ? 'Purchase ' : 'Rental ') + reference })) : null,
+    valid ? el('div', { class: 'payment-total' }, album ? 'Album · ' + r.album_files.length + ' tracks' : buy ? 'Permanent purchase' : 'Requested · 24 h', el('strong', { text: price + ' ' + unit })) : null,
+    valid ? el('div', {}, 'Match this memo in Unyt', el('span', { class: 'mono', text: (album ? 'Album ' : buy ? 'Purchase ' : 'Rental ') + reference })) : null,
     el('details', {}, el('summary', { text: 'Listener and payment details' }),
       el('span', { class: 'mono', text: 'Listener ' + r.listener_agent }),
       el('span', { class: 'mono', text: valid ? 'Network ' + network : r.note }),
@@ -809,7 +923,9 @@ const views = {
     const { profile, albums, tracks } = await api('/api/catalogue/artist', { agent });
     const tip = profile && sandboxTip(profile.biography);
     const offer = rentalOffer(profile?.biography, tip);
-    const prices = { rental: offer, buy: purchaseOffer(profile?.biography, tip) };
+    const buy = purchaseOffer(profile?.biography, tip);
+    const rates = priceTable(profile?.biography);
+    const prices = t => ({ rental: offer, buy: trackPrice(buy, rates, t) });
     const out = [el('h1', { text: profile ? profile.display_name : 'Artist' }),
       el('p', { class: 'sub', text: publicBio(profile?.biography, tip, offer) }), el('p', { class: 'mono muted', text: agent })];
     if (tip) {
@@ -823,11 +939,16 @@ const views = {
     }
     for (const album of albums) {
       out.push(el('h2', { text: `${album.title}${album.release_date ? ' · ' + album.release_date : ''}` }));
-      out.push(list(tracks.filter(t => t.album_id === album.album_id).sort((a, b) => a.track_number - b.track_number)
-        .map(t => trackRow(t, t.file_id, t, prices)), 'No tracks on this album yet.'));
+      const members = tracks.filter(t => t.album_id === album.album_id);
+      if (agent !== state.agent && buy) {
+        const bundle = await albumCheckout(album, members, rates, buy);
+        if (bundle) out.push(bundle);
+      }
+      out.push(list(members.sort((a, b) => a.track_number - b.track_number)
+        .map(t => trackRow(t, t.file_id, t, prices(t))), 'No tracks on this album yet.'));
     }
     const singles = tracks.filter(t => !t.album_id || !albums.some(a => a.album_id === t.album_id));
-    out.push(el('h2', { text: 'Tracks' }), list(singles.map(t => trackRow(t, t.file_id, t, prices)), 'No other tracks.'));
+    out.push(el('h2', { text: 'Tracks' }), list(singles.map(t => trackRow(t, t.file_id, t, prices(t))), 'No other tracks.'));
     return out;
   },
   async library() {
@@ -872,7 +993,7 @@ const views = {
     let profile;
     try {
       const current = await api('/api/catalogue/artist', { agent: state.agent });
-      profile = paymentProfile(current.profile);
+      profile = paymentProfile(current.profile, current.tracks, current.albums);
     } catch (_) {
       profile = el('p', { text: 'Could not load your profile. Reopen the studio when connected to edit payment details.' });
     }
@@ -929,7 +1050,7 @@ const views = {
     inboxSnapshot = JSON.stringify([requests, verification]);
     return [el('h1', { text: 'Access requests' }), el('p', { class: 'sub', text: 'Requests arrive privately on your own chain. Approving signs a grant for that listener only and delivers it privately. A licence allows permanent offline use and export and cannot be revoked.' }),
       verification ? el('p', { class: 'sub', text: verification }) : null,
-      list(requests.map(r => /^(Rental 24h|Purchase WAV) /.test(r.note) ? rentalRequest(r, verification) : el('div', { class: 'row' },
+      list(requests.map(r => /^(Rental 24h|Purchase WAV|Album) /.test(r.note) ? rentalRequest(r, verification) : el('div', { class: 'row' },
         el('div', { class: 'title' }, el('strong', { text: r.track_title }), el('span', { class: 'mono', text: r.listener_agent })),
         el('div', {}, el('span', { class: 'badge', text: r.kind === 'stream' ? 'Wants streaming' : 'Wants licence' })),
         el('div', { class: 'muted', text: r.note || '' }),
@@ -973,6 +1094,11 @@ const views = {
 };
 
 async function approve(request, kind) {
+  if (request.note?.startsWith('Album ')) {
+    if (kind !== 'perpetual-personal' || !request.album_files?.length) return;
+    if (!confirm('Verify an unused settled payment for the full album in your own account. Check the price, network, recipient and memo Album ' +
+        request.note.split(' ').at(-1) + '. Issue ' + request.album_files.length + ' permanent licences?')) return;
+  }
   if (request.note?.startsWith('Purchase WAV ')) {
     const id = request.note.split(' ').at(-1);
     if (kind !== 'perpetual-personal' || !/^[a-f0-9]{32}$/.test(id)) return toast('Invalid purchase request.');

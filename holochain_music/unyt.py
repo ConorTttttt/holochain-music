@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from contextlib import closing
 from decimal import Decimal
+from .orders import album_token
 import json
 import logging
 from pathlib import Path
@@ -29,11 +30,25 @@ def match_payment(row, request, policy, now):
     """Return the two action hashes and reference for one direct incoming pay."""
     try:
         purchase = request["kind"] == "perpetual-personal"
-        rate = policy.get("purchase_price" if purchase else "price")
+        album = request["note"].startswith("Album ")
+        if album:
+            aid, files = request["album_id"], request["album_files"]
+            if not purchase or request["file_id"] not in files or not set(files) <= set(policy["tracks"]):
+                return
+            rate = policy.get("album_prices", {}).get(aid)
+            if not rate or Decimal(rate) >= sum(Decimal(policy.get("track_prices", {}).get(
+                    fid, policy["purchase_price"])) for fid in files):
+                return
+        elif purchase:
+            rate = policy.get("track_prices", {}).get(request["file_id"], policy.get("purchase_price"))
+        else:
+            rate = policy.get("price")
         if (not rate or request["kind"] not in ("stream", "perpetual-personal") or request["granted"]
                 or request["file_id"] not in policy["tracks"]):
             return
         product = "Purchase WAV" if purchase else "Rental 24h"
+        if album:
+            product = "Album " + album_token(aid, files)
         prefix = f"{product} {rate} " + "{symbol} {dna} {recipient} ".format(**policy)
         note = request["note"]
         ref = note[len(prefix):]
@@ -52,7 +67,7 @@ def match_payment(row, request, policy, now):
                            for v in (tx["id"], commit["id"]))):
             return
         details = commit["details"]["Commitment"]
-        if details["proposal_hash"] is not None or details["payload"] != {"SimpleNote": ("Purchase " if purchase else "Rental ") + ref}:
+        if details["proposal_hash"] is not None or details["payload"] != {"SimpleNote": ("Album " if album else "Purchase " if purchase else "Rental ") + ref}:
             return
         price = Decimal(rate)
         if not (amount(tx, policy["index"], price) and amount(commit, policy["index"], -price)):
@@ -72,6 +87,12 @@ class RentalVerifier:
         self.artist = artist
         self.policy = p = json.loads(Path(config).read_text(encoding="utf8"))
         prices = [p[k] for k in ("price", "purchase_price") if k in p]
+        for field, length in (("track_prices", 64), ("album_prices", 32)):
+            values = p.get(field, {})
+            if not isinstance(values, dict) or (values and "purchase_price" not in p) or any(
+                    not re.fullmatch("[a-f0-9]{%d}" % length, key) for key in values):
+                raise ValueError("Invalid " + field)
+            prices.extend(values.values())
         if not (p["artist"] == artist.me and p["sandbox"] is True
                 and re.fullmatch(r"uhC0k[\w-]{48}", p["dna"], re.ASCII)
                 and re.fullmatch(r"uhCAk[\w-]{48}", p["recipient"], re.ASCII)
@@ -91,7 +112,7 @@ class RentalVerifier:
     def reconcile(self, rows):
         requests = self.artist.requests()
         references = Counter(r["note"].split(" ")[-1] for r in requests
-                             if r.get("note", "").startswith(("Rental 24h ", "Purchase WAV ")))
+                             if r.get("note", "").startswith(("Rental 24h ", "Purchase WAV ", "Album ")))
         with closing(sqlite3.connect(self.db)) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS rentals (
                 request TEXT PRIMARY KEY, acceptance TEXT UNIQUE, commitment TEXT UNIQUE,

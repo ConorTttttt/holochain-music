@@ -38,6 +38,7 @@ from music_catalogue.moq_conductor import MOQ_ENDPOINT_SCHEMA
 from .artwork import AlbumArtworkStore, load_cover
 from .bridge import Bridge
 from .keys import KeyStore
+from .orders import album_token, receipt_id
 from .library import _atomic_json, _read_json, file_key
 
 RATES = (8000, 11025, 16000, 22050, 32000, 44100, 48000)
@@ -282,7 +283,14 @@ class ArtistService:
             track = mine.get(b.get("file_id"))
             if track is None or b.get("manifest_sha256") != track["manifest_sha256"]:
                 continue
-            out.append({"request_hash": b["request_hash"], "listener_agent": b["listener_agent"],
+            extra = {}
+            if str(b.get("note", "")).startswith("Album "):
+                aid = track.get("album_id")
+                files = sorted(fid for fid, t in mine.items() if aid and t.get("album_id") == aid)
+                if len(files) < 2 or not b["note"].startswith("Album " + album_token(aid, files) + " "):
+                    continue
+                extra = {"album_id": aid, "album_files": files}
+            out.append({**extra, "request_hash": b["request_hash"], "listener_agent": b["listener_agent"],
                         "file_id": b["file_id"], "track_title": track["title"], "kind": b.get("kind"),
                         "note": str(b.get("note", ""))[:500], "received_at": b["received_at"],
                         "granted": b["request_hash"] in rentals if str(b.get("note", "")).startswith("Rental 24h ")
@@ -302,7 +310,7 @@ class ArtistService:
         if request is None:
             raise ArtistError("unknown access request")
         note = str(request.get("note", ""))
-        purchase = note.startswith("Purchase WAV ")
+        purchase = note.startswith(("Purchase WAV ", "Album "))
         rental = note.startswith("Rental 24h ")
         if verified and not (rental or purchase):
             raise ArtistError("expected a paid request")
@@ -317,6 +325,23 @@ class ArtistService:
                 raise ArtistError("permanent licence already granted")
             if any(g.get("rental_request") == request_hash for g in self.issued()):
                 raise ArtistError("rental already granted")
+        if note.startswith("Album "):
+            members = next((r.get("album_files") for r in self.requests()
+                            if r["request_hash"] == request_hash), None)
+            if not members:
+                raise ArtistError("album contents changed")
+            tracks = {t["file_id"]: t for t in self.my_tracks()}
+            if any(g["listener_agent"] == request["listener_agent"] and g["file_id"] in members
+                   and g["kind"] == kind for g in self.issued()):
+                raise ArtistError("album already partly licensed")
+            prepared = [self._prepare(dict(request, file_id=fid,
+                                          manifest_sha256=tracks[fid]["manifest_sha256"]), kind, note)
+                        for fid in members]
+            outcomes = [self._send(data, kind, None) for data in prepared]
+            return {"granted": True, "queued": any(o.get("queued") for o in outcomes), "kind": kind}
+        return self._send(self._prepare(request, kind, note), kind, request_hash if rental else None)
+
+    def _prepare(self, request, kind, note):
         file_id = file_key(request["file_id"])
         d = self.files / file_id
         if not (d / "track.json").is_file():
@@ -330,14 +355,20 @@ class ArtistService:
         common = dict(owner_signer=self.keys.artist_ed25519(), owner_agent=self.me, listener_agent=listener_agent,
                       recipient_public=recipient, signed_manifest=manifest,
                       content_key=self.keys.content_key(file_id))
+        if note.startswith(("Purchase WAV ", "Album ")):
+            common["licence_id"] = receipt_id(note, file_id)
         grant = issue_personal_licence(**common) if kind == "perpetual-personal" else \
             issue_content_grant(**common, lifetime_seconds=86400)
+        return listener_agent, file_id, manifest, grant
+
+    def _send(self, prepared, kind, request_hash):
+        listener_agent, file_id, manifest, grant = prepared
         outcome = self.deliver("send_grant", listener=listener_agent, grant={
             "file_id": file_id, "manifest_sha256": manifest_digest(manifest), "kind": kind,
             "grant_json": canonical(grant).decode()})
         log = self.issued()
         log.append({"listener_agent": listener_agent, "file_id": file_id, "kind": kind, "issued_at": int(time.time())})
-        if rental:
+        if request_hash:
             log[-1]["rental_request"] = request_hash
         _atomic_json(self._issued_log(), log[-5000:])
         return {"granted": True, "kind": kind, **outcome}

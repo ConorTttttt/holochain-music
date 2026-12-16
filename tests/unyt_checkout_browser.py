@@ -77,5 +77,39 @@ with sync_playwright() as pw:
         assert not page.get_by_text('Rent 24 h · 2.50 HF').count()
         page.evaluate("libraryById.set('f',{grant_kind:'perpetual-personal',playable:true});show('artist','artist')")
         assert not page.get_by_text('Buy · 10.00 HF').count()
+        page.evaluate("""() => {
+          state.agent='artist'; window.order=null; libraryById.clear();
+          const album_id='d'.repeat(32);
+          fixture.albums=[{album_id,title:'Woodland'}];
+          fixture.tracks=['Birch','Oak'].map((title,i)=>({
+            title,album_id,file_id:(i?'b':'a').repeat(64),key:'artist:'+i,
+            artist_agent:'artist',artist_name:'Mira',duration_ms:180000,track_number:i+1
+          }));
+          show('publish');
+        }""")
+        page.get_by_text('Individual prices and album discounts').click()
+        page.get_by_label('Track · Birch').fill('5')
+        page.get_by_label('Album total · Woodland').fill('15')
+        page.get_by_text('Save profile').click()
+        assert page.locator('.payment-error').is_visible()
+        page.get_by_label('Album total · Woodland').fill('12')
+        page.get_by_text('Save profile').click()
+        page.evaluate("state.agent='listener';show('artist','artist')")
+        page.get_by_text('Buy · 5 HF', exact=True).wait_for()
+        page.get_by_text('Buy album · 12 HF').click()
+        page.get_by_text('Send purchase request').click()
+        assert link.get_attribute('href').endswith('&amount=12%20HF&memo=Album%20'+page.evaluate("order.note.split(' ').at(-1)"))
+        page.keyboard.press('Escape')
+        page.evaluate("""() => {
+          library=fixture.tracks.map((t,i)=>({...t,playable:true,grant_kind:'perpetual-personal',
+             purchase_receipt:i?null:{product:'Album',price:'12',unit:'HF',reference:'a'.repeat(32),issued_at:123456,licence_id:'receipt'}
+          }));
+          libraryById=new Map(library.map(t=>[t.file_id,t]));show('library');
+        }""")
+        page.get_by_text('Purchased Music', exact=True).click()
+        page.get_by_text('Album receipt · 12 HF').click()
+        assert page.get_by_text('Save receipt',exact=True).is_visible()
+        assert not page.get_by_text('Oak', exact=True).count()
+        page.evaluate("fixture.tracks=[{title:'Under the Pines',file_id:'f',key:'artist:1',artist_agent:'artist',artist_name:'Mira',duration_ms:180000}];fixture.albums=[];fixture.profile.biography='Ambient music'")
     assert not errors, errors
     b.close()

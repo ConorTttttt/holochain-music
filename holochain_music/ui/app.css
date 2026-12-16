@@ -342,3 +342,4 @@ a { color: var(--accent); }
 .payment-panel .muted, .checkout .muted { line-height: 1.5; }
 .payment-panel .payment-error { color: var(--text); font-weight: 600; }
 .payment-panel .actions { justify-content: flex-start; }
+.payment-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }

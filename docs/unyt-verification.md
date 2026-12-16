@@ -111,3 +111,34 @@ the payment and request are recent. This is a Sandbox workflow.
 Existing rental-only configurations cannot automatically issue purchases.
 Both payment types share the same replay database. A listener with a pending
 order should resolve it before starting another for the same track.
+
+## Track overrides, albums and receipts
+
+In Artist Studio, open **Individual prices and album discounts**. A blank
+track price uses the default purchase price. A blank album price disables
+the bundle. The album must contain at least two distinct tracks and cost
+less than their combined prices. All prices use one unit. Overrides share
+the 2,048-character profile budget with the biography and other payment
+fields. The editor rejects oversized profiles.
+
+For automatic verification, keep purchase_price and the complete tracks
+allow-list. Add these optional objects to the local policy, replacing the
+placeholder keys with the actual lowercase IDs. Copy the exact price strings.
+
+    "track_prices": {"64_HEX_FILE_ID": "5"},
+    "album_prices": {"32_HEX_ALBUM_ID": "12"}
+
+For example, one track at 5 and one at the default 10 give a total of 15.
+An album price of 12 saves 3. The listener sends one private request and
+one Album payment, bound to the sorted list of file IDs. Do not change
+album membership or prices while orders are pending. No partial album
+upgrades are offered. Each track gets its own licence. An interrupted
+delivery may leave a partial album. Inspect the reservation, delivery
+outbox and issued grants before resolving missing tracks. Never pay twice.
+
+**Your library → Purchased Music** includes new orders matched locally to
+artist-signed personal licences. Gifted and legacy licences remain in
+Permanent licences. Open a receipt and use Save receipt to keep a text copy.
+Match its memo to Unyt history for payment evidence. A receipt represents
+artist confirmation, including manual approval, and is not independent proof
+of settlement. Album tracks share a single total and reference.
