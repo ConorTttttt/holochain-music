@@ -550,6 +550,21 @@ function playlistSection(playlist) {
 }
 
 // ---- views -----------------------------------------------------------
+// Only recognise a single, standalone Sandbox pay URL. Never forward arbitrary
+// profile URLs, amounts, memos or Music identity data to Unyt.
+function sandboxTip(biography) {
+  const lines = (biography || '').split(/\r?\n/);
+  const candidates = lines.filter(line => line.startsWith('https://link.unyt.dev/'));
+  if (candidates.length !== 1) return null;
+  const match = /^https:\/\/link\.unyt\.dev\/(uhC0k[A-Za-z0-9_-]{48})\/pay\?to=(uhCAk[A-Za-z0-9_-]{48})$/.exec(candidates[0]);
+  if (!match) return null;
+  const [, network, recipient] = match;
+  return {
+    biography: lines.filter(line => line !== match[0]).join('\n').trim(),
+    network, recipient, href: `https://link.unyt.dev/${network}/pay?to=${recipient}`,
+  };
+}
+
 const views = {
   async browse() {
     if (!state.online) return [el('h1', { text: 'Browse' }), el('p', { class: 'empty', text: 'Offline: the catalogue needs the Holochain network. Your downloaded music still plays from Your library.' })];
@@ -570,8 +585,18 @@ const views = {
   },
   async artist(agent) {
     const { profile, albums, tracks } = await api('/api/catalogue/artist', { agent });
+    const tip = profile && sandboxTip(profile.biography);
     const out = [el('h1', { text: profile ? profile.display_name : 'Artist' }),
-      el('p', { class: 'sub', text: profile ? profile.biography : '' }), el('p', { class: 'mono muted', text: agent })];
+      el('p', { class: 'sub', text: tip ? tip.biography : profile ? profile.biography : '' }), el('p', { class: 'mono muted', text: agent })];
+    if (tip) {
+      out.push(el('details', { class: 'stack' },
+        el('summary', { text: 'Tip this artist · Unyt Sandbox' }),
+        el('p', { text: 'Test network only. Check the artist-provided recipient in Unyt before sending. A tip grants no listening or download rights.' }),
+        el('p', { class: 'mono muted', text: 'Network ' + tip.network }),
+        el('p', { class: 'mono muted', text: 'Recipient ' + tip.recipient }),
+        el('a', { class: 'btn', href: tip.href, target: '_blank', rel: 'noopener noreferrer',
+          referrerpolicy: 'no-referrer', text: 'Review tip in Unyt Sandbox' })));
+    }
     for (const album of albums) {
       out.push(el('h2', { text: `${album.title}${album.release_date ? ' · ' + album.release_date : ''}` }));
       out.push(list(tracks.filter(t => t.album_id === album.album_id).sort((a, b) => a.track_number - b.track_number)
@@ -624,7 +649,12 @@ const views = {
     const bio = el('textarea', { maxlength: '2048', rows: '3' });
     const profile = el('form', { class: 'stack', onsubmit: async e => { e.preventDefault();
       await act('/api/artist/profile', { display_name: name.value, biography: bio.value }, 'Artist profile published'); } },
-      f('Artist name', name), f('Biography', bio), el('button', { class: 'btn', type: 'submit', text: 'Save profile' }));
+      f('Artist name', name), f('Biography', bio),
+      el('details', {},
+        el('summary', { text: 'Enable Unyt Sandbox tips (optional)' }),
+        el('p', { text: 'Add this link on its own line in your public biography. Replace NETWORK with your Sandbox DNA hash (uhC0k…) and RECIPIENT with your Unyt agent key (uhCAk…). Both become public.' }),
+        el('code', { text: 'https://link.unyt.dev/NETWORK/pay?to=RECIPIENT' })),
+      el('button', { class: 'btn', type: 'submit', text: 'Save profile' }));
 
     // The Holochain album record is public; its optional local cover is not
     // distributed to listeners until signed artwork transport is implemented.
