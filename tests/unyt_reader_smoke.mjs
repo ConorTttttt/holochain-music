@@ -19,11 +19,11 @@ if (process.argv[2] === 'fixture') {
   AppWebsocket.connect = async () => ({
     appInfo: async () => ({ installed_app_id: 'test', cell_info: { alliance: [{ value: { cell_id: cell } }] } }),
     callZome: async ({ fn_name, payload }) => {
-      if (fn_name === 'get_status') return { status: payload === 'paid' ? 'Completed' : 'Unavailable' };
+      if (fn_name === 'get_status') return { status: ['paid', 'sale'].includes(payload) ? 'Completed' : 'Unavailable' };
       assert.equal(fn_name, 'get_history');
       const tx = id => ({ id, tx_type: 'Accept', creator: config.recipient,
-        history: [{ details: { Commitment: { payload: { SimpleNote: 'Rental ' + 'a'.repeat(32) } } } }] });
-      return payload.high_boundary === 10 ? { items: [tx('paid')], end_of_chain: true }
+        history: [{ details: { Commitment: { payload: { SimpleNote: (id === 'sale' ? 'Purchase ' : 'Rental ') + 'a'.repeat(32) } } } }] });
+      return payload.high_boundary === 10 ? { items: [tx('paid'), tx('sale')], end_of_chain: true }
         : { items: [tx('pending'), { tx_type: 'Proposal' }], low_boundary: 10 };
     }
   });
@@ -36,7 +36,7 @@ if (process.argv[2] === 'fixture') {
     child.stdin.write(JSON.stringify(config) + '\n');
     const result = await Promise.race([once(lines, 'line'), once(child, 'exit').then(() => null)]);
     assert.ok(result);
-    assert.deepEqual(JSON.parse(result[0]).map(row => row.accept.id), ['paid']);
+    assert.deepEqual(JSON.parse(result[0]).map(row => row.accept.id), ['paid', 'sale']);
   } finally {
     child.kill();
     clearTimeout(timer);

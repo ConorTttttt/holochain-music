@@ -124,7 +124,10 @@ class Library:
             if current.get("grant_kind") == "perpetual-personal" and kind != "perpetual-personal":
                 return
             _atomic_json(d / "grant.json", grant)
-            self.update_meta(file_id, grant_kind=kind, rental_note=None, grant_received_at=int(time.time()))
+            pending = current.get("rental_note") or ""
+            keep_purchase = kind == "stream" and pending.startswith("Purchase WAV ")
+            self.update_meta(file_id, grant_kind=kind, rental_note=pending if keep_purchase else None,
+                             grant_received_at=int(time.time()))
 
     def update_meta(self, file_id: str, **fields) -> None:
         with self._lock:

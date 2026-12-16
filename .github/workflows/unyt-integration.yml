@@ -1,4 +1,4 @@
-name: Unyt rental integration
+name: Unyt purchase and rental integration
 on:
   push:
     branches: [main, 'feat/unyt-*']

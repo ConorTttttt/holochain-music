@@ -58,5 +58,24 @@ with sync_playwright() as pw:
         page.evaluate("fixture.verification=null;show('requests')")
         page.get_by_text('Review and grant 24 h').wait_for()
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        page.evaluate("state.agent='artist';window.order=null;libraryById.clear();show('publish')")
+        page.get_by_label('Accept payments').select_option('both')
+        page.get_by_label('Purchase price').fill('10.00')
+        page.get_by_label('Purchase unit').fill('HF')
+        page.get_by_text('Save profile').click()
+        page.evaluate("show('publish')")
+        assert page.get_by_label('Purchase price').input_value() == '10.00'
+        assert page.get_by_label('Biography').input_value() == 'Ambient music'
+        page.evaluate("state.agent='listener';show('artist','artist')")
+        assert page.get_by_text('Rent 24 h · 2.50 HF').is_visible()
+        page.get_by_text('Buy · 10.00 HF').click()
+        page.get_by_text('Send purchase request').click()
+        assert page.evaluate("order.kind") == 'perpetual-personal'
+        assert link.get_attribute('href').endswith('&amount=10.00%20HF&memo=Purchase%20'+page.evaluate("order.note.split(' ').at(-1)"))
+        page.keyboard.press('Escape')
+        page.get_by_text('Review purchase · 10.00 HF').wait_for()
+        assert not page.get_by_text('Rent 24 h · 2.50 HF').count()
+        page.evaluate("libraryById.set('f',{grant_kind:'perpetual-personal',playable:true});show('artist','artist')")
+        assert not page.get_by_text('Buy · 10.00 HF').count()
     assert not errors, errors
     b.close()

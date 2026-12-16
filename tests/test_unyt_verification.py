@@ -84,6 +84,24 @@ class Verification(unittest.TestCase):
             self.verify()
 
     def test_payment_to_encrypted_wav(self):
+        self.check_audio("stream")
+
+    def test_permanent_purchase(self):
+        self.request.update(kind="perpetual-personal", note=self.request["note"].replace(
+            "Rental 24h 2.50", "Purchase WAV 10.00"))
+        self.policy["purchase_price"] = "10.00"
+        self.accept["amount"] = {"0": "10"}
+        self.commit["amount"] = {"0": "-10"}
+        # Even a rental paying the full purchase price must not qualify.
+        self.assertIsNone(match_payment(self.row, self.request, self.policy, time.time()))
+        self.commit["details"]["Commitment"]["payload"] = {"SimpleNote": "Purchase " + "a" * 32}
+        for policy in [dict(self.policy, purchase_price=None), dict(self.policy, purchase_price="12")]:
+            self.assertIsNone(match_payment(self.row, self.request, policy, time.time()))
+        self.assertIsNone(match_payment(self.row, dict(self.request, kind="stream"), self.policy, time.time()))
+        del self.policy["price"]
+        self.check_audio("perpetual-personal")
+
+    def check_audio(self, kind):
         """Exercise the real artist, verifier, grant and storage with local transport."""
         import wave
         from unittest.mock import patch
@@ -118,14 +136,14 @@ class Verification(unittest.TestCase):
         (directory / "manifest.json").write_text(json.dumps(manifest))
         artist.my_tracks = Mock(return_value=[track])
         body = dict(track, schema="holochain-music/inbox-access-request/v1",
-                    listener_agent="listener", kind="stream", note=self.request["note"],
+                    listener_agent="listener", kind=kind, note=self.request["note"],
                     x25519_public_hex=listener.public_key().public_bytes_raw().hex())
         bridge.call.return_value = [dict(body=body, action_hash="req",
                                         received_at_us=self.request["received_at"] * 1000000)]
         self.config.write_text(json.dumps(dict(self.policy, tracks=[fid])))
         verifier = RentalVerifier(artist, self.config)
         with self.assertRaises(ArtistError):
-            artist.grant(request_hash="req", kind="stream")
+            artist.grant(request_hash="req", kind=kind)
         verifier.reconcile([dict(self.row, status="Unavailable")])
         deliver.assert_not_called()
         verifier.reconcile([self.row])
@@ -133,10 +151,15 @@ class Verification(unittest.TestCase):
         deliver.assert_called_once()
         delivery = deliver.call_args.kwargs
         self.assertEqual(delivery["listener"], "listener")
-        self.assertEqual(delivery["grant"]["kind"], "stream")
+        self.assertEqual(delivery["grant"]["kind"], kind)
         grant = json.loads(delivery["grant"]["grant_json"])
-        expiry = grant["body"]["expires_at"]
-        self.assertEqual(expiry - grant["body"]["issued_at"], 86400)
+        if kind == "stream":
+            expiry = grant["body"]["expires_at"]
+            self.assertEqual(expiry - grant["body"]["issued_at"], 86400)
+        else:
+            self.assertNotIn("expires_at", grant["body"])
+            self.assertEqual(grant["body"]["terms"], "perpetual-personal-use")
+            expiry = grant["body"]["issued_at"] + 365 * 86400
         trusted = public_key_bytes(signer)
 
         def unwrap(private):
@@ -150,5 +173,10 @@ class Verification(unittest.TestCase):
         decrypt_package(manifest, artist.cas, output, unwrap(listener), trusted)
         self.assertEqual(output.read_bytes(), source.read_bytes())
         with patch("music_catalogue.content_grants.time.time", return_value=expiry):
-            with self.assertRaises(ContentGrantError):
-                unwrap(listener)
+            if kind == "stream":
+                with self.assertRaises(ContentGrantError):
+                    unwrap(listener)
+            else:
+                later = root / "one-year-later.wav"
+                decrypt_package(manifest, artist.cas, later, unwrap(listener), trusted)
+                self.assertEqual(later.read_bytes(), source.read_bytes())

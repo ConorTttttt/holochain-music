@@ -335,7 +335,12 @@ class MusicApp:
             raise AppError("track not found in the catalogue")
         validate_track(record.body, author=artist)
         file_id, digest = record.body["file_id"], record.body["manifest_sha256"]
-        if self.library.meta(file_id) is None:
+        existing = self.library.meta(file_id)
+        if existing and existing.get("rental_note") and existing["rental_note"] != note:
+            raise AppError("another payment request is pending for this track")
+        if existing and existing.get("grant_kind") == "perpetual-personal" and note.startswith("Purchase WAV "):
+            raise AppError("you already have a permanent licence")
+        if existing is None:
             profile = self.catalogue.profile(artist)
             self.library.add_pending(file_id, {
                 "track_key": track_key, "track_id": track_id, "title": record.body["title"],
@@ -346,7 +351,10 @@ class MusicApp:
             "file_id": file_id, "manifest_sha256": digest,
             "x25519_public_hex": self.keys.listener_public_hex(), "kind": kind, "note": note[:500]})
         self.library.update_meta(file_id, requested=kind,
-                                 rental_note=note[:500] if kind == "stream" and note.startswith("Rental 24h ") else None,
+                                 rental_note=note[:500] if (
+                                     (kind == "stream" and note.startswith("Rental 24h ")) or
+                                     (kind == "perpetual-personal" and note.startswith("Purchase WAV "))
+                                 ) else None,
                                  requested_at=int(time.time()),
                                  request_queued=bool(outcome.get("queued")))
         return {"requested": True, "file_id": file_id, **outcome}

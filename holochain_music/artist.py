@@ -301,14 +301,20 @@ class ArtistService:
         request = next((r for r in self._inbox() if r["request_hash"] == request_hash), None)
         if request is None:
             raise ArtistError("unknown access request")
-        rental = str(request.get("note", "")).startswith("Rental 24h ")
-        if verified and not rental:
-            raise ArtistError("expected a rental request")
-        if rental:
+        note = str(request.get("note", ""))
+        purchase = note.startswith("Purchase WAV ")
+        rental = note.startswith("Rental 24h ")
+        if verified and not (rental or purchase):
+            raise ArtistError("expected a paid request")
+        if rental or purchase:
             if self.automatic_rentals and not verified:
                 raise ArtistError("waiting for verified Unyt payment")
-            if kind != "stream" or request.get("kind") != "stream":
-                raise ArtistError("rentals only allow streaming")
+            expected = "perpetual-personal" if purchase else "stream"
+            if kind != expected or request.get("kind") != expected:
+                raise ArtistError("licence does not match payment type")
+            if purchase and any(g["kind"] == expected and g["file_id"] == request["file_id"]
+                                and g["listener_agent"] == request["listener_agent"] for g in self.issued()):
+                raise ArtistError("permanent licence already granted")
             if any(g.get("rental_request") == request_hash for g in self.issued()):
                 raise ArtistError("rental already granted")
         file_id = file_key(request["file_id"])

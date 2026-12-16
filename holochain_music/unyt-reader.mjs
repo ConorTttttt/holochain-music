@@ -36,7 +36,7 @@ for (;;) {
       for (const accept of history.items) {
         if (accept.tx_type !== 'Accept' || accept.creator !== config.recipient) continue;
         const memo = accept.history?.[0]?.details?.Commitment?.payload?.SimpleNote;
-        if (!/^Rental [a-f0-9]{32}$/.test(memo)) continue;
+        if (!/^(?:Rental|Purchase) [a-f0-9]{32}$/.test(memo)) continue;
         const { status } = await read('get_status', accept.id);
         if (status === 'Completed') rows.push({ accept, status });
       }
