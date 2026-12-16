@@ -65,6 +65,12 @@ async function act(path, body = {}, okMessage) {
 }
 
 // ---- status helpers --------------------------------------------------
+function remaining(expiry) {
+  const minutes = Math.ceil((expiry - Date.now()) / 60000);
+  if (minutes <= 0) return 'Access expired';
+  return 'Stream · ' + (minutes >= 60 ? Math.floor(minutes / 60) + ' h ' : '') + minutes % 60 + ' min left';
+}
+
 function accessBadge(item) {
   if (!item) return el('span', { class: 'badge', text: 'Not in library' });
   if (item.download && ['downloading', 'retrying'].includes(item.download.state)) {
@@ -74,7 +80,11 @@ function accessBadge(item) {
   if (item.download && item.download.state === 'unavailable') return el('span', { class: 'badge bad', text: 'Unavailable' });
   if (item.offline_ready) return el('span', { class: 'badge ok', text: 'Downloaded · verify offline' });
   if (item.playable && item.grant_kind === 'perpetual-personal') return el('span', { class: 'badge ok', text: 'Licensed · streaming' });
-  if (item.playable) return el('span', { class: 'badge ok', text: `Streaming access until ${new Date(item.grant_expires_at * 1000).toLocaleString()}` });
+  if (item.playable && item.grant_expires_at) {
+    const expiry = item.grant_expires_at * 1000;
+    return el('span', { class: 'badge ok', 'data-expiry': expiry, title: new Date(expiry).toLocaleString(), text: remaining(expiry) });
+  }
+  if (item.rental_note) return el('span', { class: 'badge warn', text: item.request_queued ? 'Rental queued' : 'Awaiting access' });
   if (item.grant_kind === 'stream') return el('span', { class: 'badge bad', text: 'Access expired' });
   if (item.requested && item.request_queued) return el('span', { class: 'badge warn', text: 'Request waiting for the artist to come online' });
   if (item.requested) return el('span', { class: 'badge warn', text: 'Access requested' });
@@ -568,38 +578,146 @@ function rentalOffer(bio, tip) {
   return { ...tip, amount: match[1] };
 }
 
+function publicBio(raw, tip, offer) {
+  if (!tip) return raw || '';
+  if (!offer) return tip.biography;
+  return tip.biography.split('\n').filter(line => line !== 'Unyt rental 24h: ' + offer.amount).join('\n').trim();
+}
+
+function paymentProfile(profile) {
+  const raw = profile?.biography || '';
+  const tip = sandboxTip(raw);
+  const offer = rentalOffer(raw, tip);
+  const label = (text, control) => el('label', {}, text, control);
+  const field = (value, placeholder, maxlength) => el('input', { value, placeholder, maxlength, autocomplete: 'off', spellcheck: 'false' });
+  const name = field(profile?.display_name || '', 'Your public artist name', 120);
+  name.required = true;
+  const bio = el('textarea', { rows: 3, maxlength: 2048 });
+  bio.value = publicBio(raw, tip, offer);
+  const mode = el('select', {},
+    el('option', { value: 'off', text: 'Off' }),
+    el('option', { value: 'tips', text: 'Tips only' }),
+    el('option', { value: 'rent', text: 'Tips and 24-hour rentals' }));
+  mode.value = offer ? 'rent' : tip ? 'tips' : 'off';
+  const network = field(tip?.network || '', 'uhC0k…', 53);
+  const recipient = field(tip?.recipient || '', 'uhCAk…', 53);
+  const [price, symbol] = offer ? offer.amount.split(' ') : ['', ''];
+  const amount = field(price, '2.50', 15);
+  amount.inputMode = 'decimal';
+  const unit = field(symbol, 'HF', 12);
+  const preview = el('strong');
+  const rate = el('div', { class: 'payment-fields' },
+    el('div', { class: 'payment-rate' }, label('Rental price', amount), label('Unit', unit)),
+    el('div', { class: 'payment-total' }, 'Per track · 24 h', preview),
+    el('p', { class: 'muted', text: 'Applies to every track. Match this rate and all file IDs in your automatic verification settings, or verify payments manually. Finish pending rentals before changing terms.' }));
+  const fields = el('div', { class: 'payment-fields' },
+    el('p', { class: 'muted', text: 'These identifiers will be public. Use the network DNA and recipient key from Unyt Sandbox.' }),
+    label('Network DNA', network), label('Recipient agent key', recipient), rate);
+  const error = el('p', { class: 'payment-error', role: 'alert', hidden: true });
+  const save = el('button', { class: 'btn primary', type: 'submit', text: 'Save profile' });
+  function update() {
+    fields.hidden = mode.value === 'off';
+    rate.hidden = mode.value !== 'rent';
+    preview.textContent = [amount.value.trim(), unit.value.trim()].filter(Boolean).join(' ') || 'Set price';
+    error.hidden = true;
+  }
+  function warn(message, control) {
+    error.textContent = message;
+    error.hidden = false;
+    control.focus();
+  }
+  update();
+  return el('form', { class: 'stack', oninput: update, onchange: update, onsubmit: async e => {
+    e.preventDefault();
+    const parts = [bio.value.trim()];
+    if (/^(https:\/\/link\.unyt\.dev\/|Unyt rental)/m.test(parts[0]))
+      return warn('Remove the old Unyt payment lines from your biography and use the fields below.', bio);
+    if (mode.value !== 'off') {
+      if (!/^uhC0k[\w-]{48}$/.test(network.value.trim())) return warn('Enter a 53-character network DNA starting with uhC0k.', network);
+      if (!/^uhCAk[\w-]{48}$/.test(recipient.value.trim())) return warn('Enter a 53-character recipient key starting with uhCAk.', recipient);
+      parts.push('https://link.unyt.dev/' + network.value.trim() + '/pay?to=' + recipient.value.trim());
+      if (mode.value === 'rent') {
+        const line = 'Unyt rental 24h: ' + amount.value.trim() + ' ' + unit.value.trim();
+        if (!rentalOffer(line, {})) return warn('Use a positive price with up to 8 whole digits and 6 decimals, and a unit such as HF.', amount);
+        parts.push(line);
+      }
+    }
+    const biography = parts.filter(Boolean).join('\n');
+    if (biography.length > 2048) return warn('Shorten the biography by ' + (biography.length - 2048) + ' characters to fit the payment details.', bio);
+    save.disabled = true;
+    try {
+      await act('/api/artist/profile', { display_name: name.value.trim(), biography }, 'Artist profile published');
+    } finally { save.disabled = false; }
+  } }, label('Artist name', name), label('Biography', bio),
+  el('section', { class: 'payment-panel' },
+    el('div', { class: 'payment-heading' }, 'Payments', el('small', { text: 'Unyt Sandbox' })),
+    label('Accept payments', mode), fields, error), save);
+}
+
 function rentalControl(track, offer, item) {
   const terms = `Rental 24h ${offer.amount} ${offer.network} ${offer.recipient} `;
   const note = item?.rental_note;
-  if (note) {
-    const id = note.slice(terms.length);
-    if (item.track_key !== track.key || !note.startsWith(terms) || !/^[a-f0-9]{32}$/.test(id))
-      return el('span', { text: 'Rental terms changed. Check with the artist before paying.' });
-    const memo = 'Rental ' + id;
-    return el('details', {},
-      el('summary', { text: 'Review rental · ' + offer.amount }),
-      el('p', { text: item.request_queued ? 'Request queued. Wait for the artist to confirm receipt before paying.' :
-        'Check your Unyt history first. Only pay once. Access follows payment verification.' }),
-      el('p', { class: 'mono', text: memo }),
-      el('p', { class: 'mono', text: 'Recipient ' + offer.recipient }),
-      el('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
-        href: offer.href + '&amount=' + encodeURIComponent(offer.amount) + '&memo=' + encodeURIComponent(memo),
-        text: 'Open Unyt Sandbox' }));
-  }
-  const button = el('button', { class: 'btn', type: 'button', text: 'Rent 24 h · ' + offer.amount,
-    onclick: async () => {
-      if (!confirm(`Request 24 hours of streaming for “${track.title}” at ${offer.amount} in Unyt Sandbox? The artist must verify payment and grant access. Time starts at grant issuance. No offline licence. This step sends only a private request.`)) return;
-      button.disabled = true;
-      try {
-        const id = crypto.randomUUID().replaceAll('-', '');
-        const result = await act('/api/access/request', { track_key: track.key, kind: 'stream', note: terms + id });
-        if (result) {
-          toast('Rental requested. Review the payment on this artist page.', 'info');
-          await render();
+  if (note && (item.track_key !== track.key || !note.startsWith(terms) || !/^[a-f0-9]{32}$/.test(note.slice(terms.length))))
+    return el('span', { text: 'Rental terms changed. Check with the artist before paying.' });
+  return el('button', { class: 'btn primary', type: 'button',
+    text: (note ? 'Review rental · ' : 'Rent 24 h · ') + offer.amount,
+    onclick: () => {
+      const dialog = el('dialog', { class: 'checkout', 'aria-labelledby': 'checkout-title',
+        onclose: () => dialog.remove() });
+      const body = el('div', { class: 'checkout-body' });
+      const step = el('small');
+      const status = el('p', { class: 'muted', role: 'status' });
+      const action = el('div', { class: 'checkout-body' });
+      body.append(el('div', { class: 'payment-heading' }, step,
+        el('button', { class: 'btn', type: 'button', text: 'Close', onclick: () => dialog.close() })),
+        el('h2', { id: 'checkout-title', text: track.title }),
+        el('div', { class: 'payment-total' }, '24 h streaming', el('strong', { text: offer.amount })),
+        el('p', { class: 'muted', text: 'Access starts when the artist issues the licence. Streaming only, with no offline copy.' }),
+        el('details', {}, el('summary', { text: 'Check payment destination' }),
+          el('span', { class: 'mono', text: 'Network ' + offer.network }),
+          el('span', { class: 'mono', text: 'Recipient ' + offer.recipient })),
+        status, action);
+      dialog.append(body);
+      document.body.append(dialog);
+      dialog.showModal();
+      function review(id, queued) {
+        step.textContent = 'Unyt Sandbox · Review payment';
+        status.textContent = queued ? 'Request queued. Wait until the artist confirms receipt before paying.' :
+          'Request sent. Check Unyt history before paying. Music will check for your licence automatically.';
+        const memo = 'Rental ' + id;
+        const pay = el('a', { class: 'btn primary', target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
+          href: offer.href + '&amount=' + encodeURIComponent(offer.amount) + '&memo=' + encodeURIComponent(memo),
+          text: 'Review in Unyt Sandbox', onclick: () => {
+            status.textContent = 'Confirm in Unyt, then return here. If you already paid, wait for access and do not pay again.';
+          } });
+        action.replaceChildren(el('div', {}, 'Payment reference', el('span', { class: 'mono', text: memo })), pay);
+        if (queued) {
+          pay.hidden = true;
+          const check = el('input', { type: 'checkbox', onchange: () => { pay.hidden = !check.checked; } });
+          action.prepend(el('label', {}, check, ' The artist confirmed receipt of my request'));
         }
-      } finally { button.disabled = false; }
+        dialog.dataset.rentalFile = track.file_id;
+      }
+      if (note) return review(note.slice(terms.length), item.request_queued);
+      step.textContent = 'Unyt Sandbox · Request rental';
+      status.textContent = 'Send a private access request first. You will review the payment separately in Unyt.';
+      const send = el('button', { class: 'btn primary', type: 'button', text: 'Send rental request',
+        onclick: async () => {
+          send.disabled = true;
+          status.textContent = 'Sending request…';
+          try {
+            const id = crypto.randomUUID().replaceAll('-', '');
+            const result = await api('/api/access/request', { track_key: track.key, kind: 'stream', note: terms + id });
+            review(id, result.queued);
+            await refreshLibrary();
+            if (view === 'artist' && viewArg === track.artist_agent) render();
+          } catch (err) {
+            status.textContent = err.message + ' Check your library before retrying.';
+            send.disabled = false;
+          }
+        } });
+      action.append(send);
     } });
-  return button;
 }
 
 function sandboxTip(biography) {
@@ -615,6 +733,27 @@ function sandboxTip(biography) {
   };
 }
 
+function rentalRequest(r, verification) {
+  const [, , price, unit, network, recipient, reference] = r.note.split(' ');
+  const valid = r.note.split(' ').length === 7 && /^[a-f0-9]{32}$/.test(reference) &&
+    sandboxTip('https://link.unyt.dev/' + network + '/pay?to=' + recipient) &&
+    rentalOffer('Unyt rental 24h: ' + price + ' ' + unit, {});
+  const status = r.granted ? 'Access granted' : !valid ? 'Invalid request' :
+    verification ? 'Awaiting verification' : 'Check in Unyt';
+  return el('article', { class: 'payment-panel' },
+    el('div', { class: 'payment-heading' }, el('strong', { text: r.track_title }),
+      el('span', { class: 'badge' + (r.granted ? ' ok' : ''), text: status })),
+    valid ? el('div', { class: 'payment-total' }, 'Requested · 24 h', el('strong', { text: price + ' ' + unit })) : null,
+    valid ? el('div', {}, 'Match this memo in Unyt', el('span', { class: 'mono', text: 'Rental ' + reference })) : null,
+    el('details', {}, el('summary', { text: 'Listener and payment details' }),
+      el('span', { class: 'mono', text: 'Listener ' + r.listener_agent }),
+      el('span', { class: 'mono', text: valid ? 'Network ' + network : r.note }),
+      valid ? el('span', { class: 'mono', text: 'Recipient ' + recipient }) : null),
+    valid && !verification && !r.granted ? el('div', { class: 'actions' },
+      el('button', { class: 'btn primary', type: 'button', text: 'Review and grant 24 h', onclick: () => approve(r, 'stream') })) : null);
+}
+
+let inboxSnapshot;
 const views = {
   async browse() {
     if (!state.online) return [el('h1', { text: 'Browse' }), el('p', { class: 'empty', text: 'Offline: the catalogue needs the Holochain network. Your downloaded music still plays from Your library.' })];
@@ -638,7 +777,7 @@ const views = {
     const tip = profile && sandboxTip(profile.biography);
     const offer = rentalOffer(profile?.biography, tip);
     const out = [el('h1', { text: profile ? profile.display_name : 'Artist' }),
-      el('p', { class: 'sub', text: tip ? tip.biography : profile ? profile.biography : '' }), el('p', { class: 'mono muted', text: agent })];
+      el('p', { class: 'sub', text: publicBio(profile?.biography, tip, offer) }), el('p', { class: 'mono muted', text: agent })];
     if (tip) {
       out.push(el('details', { class: 'stack' },
         el('summary', { text: 'Tip this artist · Unyt Sandbox' }),
@@ -696,17 +835,13 @@ const views = {
     const title = el('input', { required: true, maxlength: '200' });
     const rights = el('select', {}, el('option', { value: 'original_owner', text: 'I own the rights to this recording' }),
       el('option', { value: 'licensed_by_rights_holder', text: 'I am licensed by the rights holder' }));
-    const name = el('input', { maxlength: '120', placeholder: 'Artist name shown to listeners' });
-    const bio = el('textarea', { maxlength: '2048', rows: '3' });
-    const profile = el('form', { class: 'stack', onsubmit: async e => { e.preventDefault();
-      await act('/api/artist/profile', { display_name: name.value, biography: bio.value }, 'Artist profile published'); } },
-      f('Artist name', name), f('Biography', bio),
-      el('details', {},
-        el('summary', { text: 'Enable Unyt Sandbox tips (optional)' }),
-        el('p', { text: 'Add this link on its own line in your public biography. Replace NETWORK with your Sandbox DNA hash (uhC0k…) and RECIPIENT with your Unyt agent key (uhCAk…). Both become public.' }),
-        el('code', { text: 'https://link.unyt.dev/NETWORK/pay?to=RECIPIENT' }),
-        el('p', { text: 'To offer 24-hour rentals on every track, add another line such as “Unyt rental 24h: 2 HF”. Use a unit and precision supported by your network. Verify payments in Sandbox or configure automatic verification.' })),
-      el('button', { class: 'btn', type: 'submit', text: 'Save profile' }));
+    let profile;
+    try {
+      const current = await api('/api/catalogue/artist', { agent: state.agent });
+      profile = paymentProfile(current.profile);
+    } catch (_) {
+      profile = el('p', { text: 'Could not load your profile. Reopen the studio when connected to edit payment details.' });
+    }
 
     // The Holochain album record is public; its optional local cover is not
     // distributed to listeners until signed artwork transport is implemented.
@@ -757,17 +892,17 @@ const views = {
   },
   async requests() {
     const { requests, verification } = await api('/api/artist/requests', {});
+    inboxSnapshot = JSON.stringify([requests, verification]);
     return [el('h1', { text: 'Access requests' }), el('p', { class: 'sub', text: 'Requests arrive privately on your own chain. Approving signs a grant for that listener only and delivers it privately. A licence allows permanent offline use and export and cannot be revoked.' }),
       verification ? el('p', { class: 'sub', text: verification }) : null,
-      list(requests.map(r => el('div', { class: 'row' },
+      list(requests.map(r => r.note?.startsWith('Rental 24h ') ? rentalRequest(r, verification) : el('div', { class: 'row' },
         el('div', { class: 'title' }, el('strong', { text: r.track_title }), el('span', { class: 'mono', text: r.listener_agent })),
         el('div', {}, el('span', { class: 'badge', text: r.kind === 'stream' ? 'Wants streaming' : 'Wants licence' })),
         el('div', { class: 'muted', text: r.note || '' }),
         r.granted ? el('span', { class: 'badge ok', text: 'Granted' }) :
-          verification && r.note?.startsWith('Rental 24h ') ? el('span', { class: 'badge', text: 'Awaiting verification' }) :
           el('div', { class: 'actions' },
           el('button', { class: 'btn', type: 'button', text: 'Grant 24 h streaming', onclick: () => approve(r, 'stream') }),
-          r.note?.startsWith('Rental 24h ') ? null : el('button', { class: 'btn primary', type: 'button', text: 'Grant licence', onclick: () => approve(r, 'perpetual-personal') })))),
+          el('button', { class: 'btn primary', type: 'button', text: 'Grant licence', onclick: () => approve(r, 'perpetual-personal') })))),
       'No requests yet.')];
   },
   async settings() {
@@ -997,13 +1132,30 @@ async function poll() {
 let ticks = 0;
 async function slowPoll() {
   ticks += 1;
+  document.querySelectorAll('[data-expiry]').forEach(n => { n.textContent = remaining(Number(n.dataset.expiry)); });
   if (state.online && ticks % 3 === 0) {
-    try { const r = await api('/api/grants/sync', {}); if (r.new_grants) { toast(`${r.new_grants} new grant(s) received`, 'info'); await refreshLibrary(); if (view === 'library' || view === 'browse') render(); } } catch (_) {}
-    try { const { requests } = await api('/api/artist/requests', {}); const open = requests.filter(r => !r.granted).length; const c = $('request-count'); c.hidden = !open; c.textContent = open; } catch (_) {}
+    try {
+      const r = await api('/api/grants/sync', {});
+      if (r.new_grants) {
+        toast(`${r.new_grants} new grant(s) received`, 'info');
+        await refreshLibrary();
+        if (['artist', 'library', 'browse'].includes(view)) render();
+      }
+    } catch (_) {}
+    try {
+      const { requests, verification } = await api('/api/artist/requests', {});
+      const open = requests.filter(r => !r.granted).length;
+      const c = $('request-count');
+      c.hidden = !open;
+      c.textContent = open;
+      if (view === 'requests' && inboxSnapshot !== JSON.stringify([requests, verification])) render();
+    } catch (_) {}
   }
   const before = JSON.stringify(library.map(t => [t.file_id, t.download && t.download.state, t.download && t.download.available_chunks, t.playable, t.complete]));
   await refreshLibrary();
-  if (view === 'library' && before !== JSON.stringify(library.map(t => [t.file_id, t.download && t.download.state, t.download && t.download.available_chunks, t.playable, t.complete]))) render();
+  const checkout = document.querySelector('dialog[data-rental-file]');
+  if (checkout && libraryById.get(checkout.dataset.rentalFile)?.playable) checkout.close();
+  if (['library', 'artist'].includes(view) && before !== JSON.stringify(library.map(t => [t.file_id, t.download && t.download.state, t.download && t.download.available_chunks, t.playable, t.complete]))) render();
 }
 (async () => {
   if (!token) { toast('Open the private link printed by holochain-music in your terminal.'); return; }
