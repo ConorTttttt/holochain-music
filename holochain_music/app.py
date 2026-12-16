@@ -333,7 +333,9 @@ class MusicApp:
         outcome = self.outbox.deliver("send_access_request", owner=artist, request={
             "file_id": file_id, "manifest_sha256": digest,
             "x25519_public_hex": self.keys.listener_public_hex(), "kind": kind, "note": note[:500]})
-        self.library.update_meta(file_id, requested=kind, requested_at=int(time.time()),
+        self.library.update_meta(file_id, requested=kind,
+                                 rental_note=note[:500] if kind == "stream" and note.startswith("Rental 24h ") else None,
+                                 requested_at=int(time.time()),
                                  request_queued=bool(outcome.get("queued")))
         return {"requested": True, "file_id": file_id, **outcome}
 
@@ -358,7 +360,7 @@ class MusicApp:
                 playable = False
             out.append({k: m.get(k) for k in ("file_id", "track_key", "title", "artist_name", "artist_agent",
                                               "album_title", "album_id", "duration_ms", "track_number",
-                                              "grant_kind", "requested", "request_queued", "complete")}
+                                              "grant_kind", "requested", "rental_note", "request_queued", "complete")}
                        | {"playable": playable, "grant_expires_at": expires,
                           "offline_ready": bool(m.get("complete")) and m.get("grant_kind") == "perpetual-personal",
                           "download": d.progress() if d else None})
