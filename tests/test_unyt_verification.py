@@ -82,3 +82,73 @@ class Verification(unittest.TestCase):
         self.artist.me = "other"
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_payment_to_encrypted_wav(self):
+        """Exercise the real artist, verifier, grant and storage with local transport."""
+        import wave
+        from unittest.mock import patch
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+        from holochain_music.artist import ArtistService, ArtistError
+        from holochain_storage.package import (
+            create_package, decrypt_package, manifest_digest, public_key_bytes,
+        )
+        from music_catalogue.content_grants import ContentGrantError, unwrap_content_grant
+
+        root = self.artist.root
+        signer = Ed25519PrivateKey.generate()
+        listener = X25519PrivateKey.generate()
+        bridge = Mock(whoami={"agent": "artist"})
+        keys = Mock()
+        keys.artist_ed25519.return_value = signer
+        deliver = Mock(return_value={"delivered": True})
+        artist = ArtistService(bridge=bridge, keys=keys, host_root=root, deliver=deliver)
+        artist.automatic_rentals = True
+        source = root / "sample.wav"
+        with wave.open(str(source), "wb") as wav:
+            wav.setparams((1, 2, 44100, 0, "NONE", ""))
+            wav.writeframes(bytes(range(256)) * 64)
+        manifest, key = create_package(source, artist.cas, signer, chunk_size=4096)
+        keys.content_key.return_value = key
+        fid = manifest["body"]["file_id"]
+        track = dict(file_id=fid, manifest_sha256=manifest_digest(manifest), title="Fixture")
+        directory = artist.files / fid
+        directory.mkdir()
+        (directory / "track.json").write_text(json.dumps(track))
+        (directory / "manifest.json").write_text(json.dumps(manifest))
+        artist.my_tracks = Mock(return_value=[track])
+        body = dict(track, schema="holochain-music/inbox-access-request/v1",
+                    listener_agent="listener", kind="stream", note=self.request["note"],
+                    x25519_public_hex=listener.public_key().public_bytes_raw().hex())
+        bridge.call.return_value = [dict(body=body, action_hash="req",
+                                        received_at_us=self.request["received_at"] * 1000000)]
+        self.config.write_text(json.dumps(dict(self.policy, tracks=[fid])))
+        verifier = RentalVerifier(artist, self.config)
+        with self.assertRaises(ArtistError):
+            artist.grant(request_hash="req", kind="stream")
+        verifier.reconcile([dict(self.row, status="Unavailable")])
+        deliver.assert_not_called()
+        verifier.reconcile([self.row])
+        RentalVerifier(artist, self.config).reconcile([self.row])
+        deliver.assert_called_once()
+        delivery = deliver.call_args.kwargs
+        self.assertEqual(delivery["listener"], "listener")
+        self.assertEqual(delivery["grant"]["kind"], "stream")
+        grant = json.loads(delivery["grant"]["grant_json"])
+        expiry = grant["body"]["expires_at"]
+        self.assertEqual(expiry - grant["body"]["issued_at"], 86400)
+        trusted = public_key_bytes(signer)
+
+        def unwrap(private):
+            return unwrap_content_grant(grant, trusted_artist=trusted, owner_agent="artist",
+                                        listener_agent="listener", recipient_private=private,
+                                        signed_manifest=manifest)
+
+        with self.assertRaises(ContentGrantError):
+            unwrap(X25519PrivateKey.generate())
+        output = root / "test-only.wav"
+        decrypt_package(manifest, artist.cas, output, unwrap(listener), trusted)
+        self.assertEqual(output.read_bytes(), source.read_bytes())
+        with patch("music_catalogue.content_grants.time.time", return_value=expiry):
+            with self.assertRaises(ContentGrantError):
+                unwrap(listener)

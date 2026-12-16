@@ -238,7 +238,7 @@ class MusicApp:
         finally:
             # A device teardown error must not leave network child processes,
             # download workers, or the instance lock behind during shutdown.
-            for part in (self.rental_verifier, *self.downloads.values(), self.outbox, self.host,
+            for part in (getattr(self, "rental_verifier", None), *self.downloads.values(), self.outbox, self.host,
                          self.bridge, self.conductor, self.bootstrap):
                 if part is not None:
                     try:

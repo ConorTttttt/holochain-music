@@ -1,0 +1,56 @@
+name: Unyt rental integration
+on:
+  push:
+    branches: [main, 'feat/unyt-*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unyt-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rental:
+    name: Simulated settlement and encrypted WAV
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'cryptography>=41,<48'
+      - name: Verify payments, private grants, replay and expiry
+        run: python -m unittest discover -s tests -p test_unyt_verification.py -v
+
+  checkout:
+    name: Sandbox reader and checkout fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts @holochain/client@0.21.1
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Read simulated conductor transactions
+        run: node tests/unyt_reader_smoke.mjs
+      - name: Check rental links and manual approval
+        run: node tests/unyt_sandbox_smoke.cjs
+      - name: Exercise desktop and mobile checkout in Chromium
+        run: python tests/unyt_checkout_browser.py
