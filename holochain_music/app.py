@@ -43,6 +43,7 @@ DEFAULTS = {
     "bootstrap_poll_max_ms": 30_000,
     "allow_lan": False,
     "host_enabled": True,
+    "show_artist_studio": True,
     "host_bind": "127.0.0.1:0",
     "host_advertise_ip": None,
     "host_max_rate": 8 * 1024 * 1024,
@@ -126,7 +127,7 @@ class MusicApp:
                 raise AppError("host_bind must look like 0.0.0.0:47100 or 127.0.0.1:47100")
             if key == "audio_device" and (not isinstance(value, str) or not value or len(value) > 128):
                 raise AppError("invalid audio device name")
-            if key in ("allow_lan", "host_enabled", "run_local_bootstrap") and not isinstance(value, bool):
+            if key in ("allow_lan", "host_enabled", "run_local_bootstrap", "show_artist_studio") and not isinstance(value, bool):
                 raise AppError(f"{key} must be true or false")
             if key == "host_max_rate" and (type(value) is not int or not 64 * 1024 <= value <= 1024**3):
                 raise AppError("host rate must be between 64 KiB/s and 1 GiB/s")
@@ -134,8 +135,8 @@ class MusicApp:
                 raise AppError("bootstrap poll interval must be 5000–300000 ms")
             if key == "audio_backend" and value not in available_backends():
                 raise AppError("audio backend must be one of: " + ", ".join(available_backends()))
-            self.settings[key] = value
-        _atomic_json(self.paths.settings_file, self.settings)
+        _atomic_json(self.paths.settings_file, {**self.settings, **changes})
+        self.settings.update(changes)
         return self.settings
 
     # ---- lifecycle ----------------------------------------------------

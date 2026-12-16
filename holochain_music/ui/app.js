@@ -42,6 +42,19 @@ let library = [];
 let libraryById = new Map();
 let view = 'browse';
 let viewArg = null;
+const studioViews = new Set([...$('studio-nav').querySelectorAll('[data-view]')].map(b => b.dataset.view));
+let studioVisible = true;
+let studioSaving = false;
+function applyStudioPreference(enabled) {
+  studioVisible = enabled !== false;
+  $('studio-nav').hidden = !studioVisible;
+  const toggle = $('studio-toggle');
+  if (toggle && !studioSaving) toggle.checked = studioVisible;
+  if (!studioVisible) {
+    $('request-count').hidden = true;
+    if (studioViews.has(view)) show('library');
+  }
+}
 let dragging = false;
 
 function toast(message, kind = 'error') {
@@ -1192,6 +1205,21 @@ const views = {
       el('option', { value: 'amethyst-night', text: 'Amethyst Night' }),
       el('option', { value: 'amethyst-light', text: 'Amethyst Light' }));
     appearance.value = getAppearance();
+    const studio = el('input', { type: 'checkbox', role: 'switch', id: 'studio-toggle',
+      checked: s.show_artist_studio !== false, 'aria-describedby': 'studio-help',
+      onchange: async () => {
+        studio.disabled = studioSaving = true;
+        try {
+          const result = await api('/api/settings', { show_artist_studio: studio.checked });
+          applyStudioPreference(result.settings.show_artist_studio);
+          toast(studioVisible ? 'Artist Studio shown' : 'Artist Studio hidden', 'info');
+        } catch (err) {
+          studio.checked = studioVisible;
+          toast(err.message);
+        } finally {
+          studio.disabled = studioSaving = false;
+        }
+      } });
     const boot = el('input', { value: s.bootstrap_url }); const relay = el('input', { value: s.relay_url });
     const lan = el('input', { type: 'checkbox', checked: s.allow_lan }); const advertise = el('input', { value: s.host_advertise_ip || '', placeholder: 'e.g. 192.168.1.50 (empty = this computer only)' });
     const bind = el('input', { value: s.host_bind });
@@ -1207,6 +1235,10 @@ const views = {
       el('p', {}, 'Status: ', el('span', { text: id.status })),
       el('p', {}, 'Hosting: ', el('code', { text: id.host ? `${id.host.url} · ${id.host.fingerprint}` : 'not hosting' })),
       el('p', { class: 'muted', text: 'Back up your keys and library with: holochain-music backup export FILE (keep the passphrase safe; without the backup a lost computer means lost licences).' })),
+      el('h2', { text: 'Artist Studio' }),
+      el('section', { class: 'card' },
+        el('label', { class: 'studio-setting' }, 'Show Artist Studio', studio),
+        el('p', { id: 'studio-help', class: 'muted', text: 'Show publishing, access requests, earnings and releases in the sidebar. Hiding them silences request notifications. Your releases, hosting and automatic payments stay active. Saved for this profile.' })),
       el('h2', { text: 'Appearance' }),
       el('div', { class: 'card' },
         el('div', { class: 'appearance-field' }, el('label', { for: 'appearance', text: 'Theme' }), appearance),
@@ -1280,8 +1312,13 @@ async function render() {
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   const host = $('view');
-  try { host.replaceChildren(...(await views[view](viewArg)).filter(Boolean)); }
-  catch (e) { host.replaceChildren(el('h1', { text: 'Something went wrong' }), el('p', { class: 'empty', text: e.message })); }
+  const target = view;
+  try {
+    const content = await views[target](viewArg);
+    if (target !== view) return;
+    host.replaceChildren(...content.filter(Boolean));
+  }
+  catch (e) { if (target !== view) return; host.replaceChildren(el('h1', { text: 'Something went wrong' }), el('p', { class: 'empty', text: e.message })); }
   // Slow library metadata refreshes must not interrupt a listener typing
   // into the scoped search field or relocate their cursor.
   if (searchActive && view === 'library') {
@@ -1294,7 +1331,7 @@ async function render() {
     }
   }
 }
-function show(name, arg = null) { view = name; viewArg = arg; render(); $('main').focus(); }
+function show(name, arg = null) { if (!studioVisible && studioViews.has(name)) return; view = name; viewArg = arg; render(); $('main').focus(); }
 
 // ---- player bar ------------------------------------------------------
 // ---- player state: ordered, with optimistic seeks ----------------------
@@ -1412,6 +1449,7 @@ async function poll() {
     const s = await api('/api/state');
     const player = s.player; delete s.player;
     state = { ...state, ...s };
+    if (!studioSaving && typeof s.show_artist_studio === 'boolean') applyStudioPreference(s.show_artist_studio);
     applyPlayer(player);
     $('net-status').textContent = state.online ? 'Online · Holochain' : 'Offline';
     renderPlayer();
@@ -1430,14 +1468,16 @@ async function slowPoll() {
         if (['artist', 'library', 'browse'].includes(view)) render();
       }
     } catch (_) {}
-    try {
-      const { requests, verification } = await api('/api/artist/requests', {});
-      const open = requests.filter(r => !r.granted).length;
-      const c = $('request-count');
-      c.hidden = !open;
-      c.textContent = open;
-      if (view === 'requests' && inboxSnapshot !== JSON.stringify([requests, verification])) render();
-    } catch (_) {}
+    if (studioVisible) {
+      try {
+        const { requests, verification } = await api('/api/artist/requests', {});
+        const open = requests.filter(r => !r.granted).length;
+        const c = $('request-count');
+        c.hidden = !studioVisible || !open;
+        c.textContent = open;
+        if (view === 'requests' && inboxSnapshot !== JSON.stringify([requests, verification])) render();
+      } catch (_) {}
+    }
   }
   const before = JSON.stringify(library.map(t => [t.file_id, t.download && t.download.state, t.download && t.download.available_chunks, t.playable, t.complete]));
   await refreshLibrary();

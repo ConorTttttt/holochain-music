@@ -77,10 +77,10 @@ def routes(app: MusicApp) -> dict:
                                  track_number=tn, rights_basis=d.get("rights_basis", "original_owner"))
 
     def settings(d):
-        allowed = {"bootstrap_url", "relay_url", "allow_lan", "host_enabled", "host_advertise_ip",
+        allowed = {"show_artist_studio", "bootstrap_url", "relay_url", "allow_lan", "host_enabled", "host_advertise_ip",
                    "audio_backend", "run_local_bootstrap", "host_bind"}
         _keys(d, set(), allowed)
-        return {"settings": app.save_settings(**d), "restart_required": True}
+        return {"settings": app.save_settings(**d), "restart_required": bool(set(d) - {"show_artist_studio"})}
 
     def noargs(fn):
         def wrapped(d):
@@ -102,7 +102,8 @@ def routes(app: MusicApp) -> dict:
 
     return {
         ("GET", "/api/state"): lambda _: {"player": p.status(), "queue": app.queue, "online": app.online,
-                                          "status": app.status_message, "agent": app.agent},
+                                          "status": app.status_message, "agent": app.agent,
+                                          "show_artist_studio": getattr(app, "settings", {}).get("show_artist_studio", True)},
         ("GET", "/api/identity"): lambda _: app.identity(),
         ("GET", "/api/library"): lambda _: {"tracks": app.library_view()},
         ("GET", "/api/playlists"): lambda _: {"playlists": app.library.playlists()},

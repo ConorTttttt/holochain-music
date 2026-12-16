@@ -143,5 +143,46 @@ with sync_playwright() as pw:
         page.get_by_label('Order type').select_option('')
         assert gross.inner_text() == '8.00 HF'
         assert page.locator('.earn-metric').last.locator('strong').inner_text() == 'Unavailable'
+        page.evaluate("""() => {
+          const previous = api;
+          window.prefs={show_artist_studio:true};
+          window.calls=[];
+          api=async (path, data) => {
+            calls.push(path);
+            if (path==='/api/identity') return {settings:prefs};
+            if (path==='/api/settings') {
+              if (window.failSave) throw Error('Cannot save');
+              Object.assign(prefs,data);return {settings:prefs};
+            }
+            if (path==='/api/state') return {...prefs,online:true,player:null};
+            if (path==='/api/grants/sync') return {new_grants:0};
+            return previous(path,data);
+          };
+          show('settings');
+        }""")
+        toggle = page.get_by_role('switch', name='Show Artist Studio')
+        assert toggle.is_checked()
+        toggle.click()
+        nav = page.locator('#studio-nav')
+        assert nav.is_hidden()
+        assert page.locator('[data-view="library"]').is_visible()
+        assert page.locator('[data-view="artists"]').is_visible()
+        page.evaluate("show('publish')")
+        assert page.evaluate("view") == 'settings'
+        page.evaluate("async () => {ticks=2;calls.length=0;await slowPoll()}")
+        assert page.evaluate("calls.includes('/api/grants/sync') && !calls.includes('/api/artist/requests')")
+        page.evaluate("async () => {applyStudioPreference(true);await poll();show('settings')}")
+        assert not toggle.is_checked() and nav.is_hidden()
+        page.evaluate("window.failSave=true")
+        toggle.click()
+        assert not toggle.is_checked() and nav.is_hidden()
+        page.evaluate("window.failSave=false")
+        toggle.click()
+        assert toggle.is_checked() and nav.is_visible()
+        page.locator('[data-view="earnings"]').click()
+        page.get_by_text('Artist earnings', exact=True).wait_for()
+        page.evaluate("applyStudioPreference(false)")
+        assert page.evaluate("view") == 'library'
+        page.evaluate("applyStudioPreference(true)")
     assert not errors, errors
     b.close()
