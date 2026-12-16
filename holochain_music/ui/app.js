@@ -139,7 +139,7 @@ function showPlayerArtwork(item) {
   });
 }
 
-function trackActions(fileId, catalogueRow) {
+function trackActions(fileId, catalogueRow, offer) {
   const item = libraryById.get(fileId);
   const box = el('div', { class: 'actions' });
   if (item && item.playable) {
@@ -159,6 +159,11 @@ function trackActions(fileId, catalogueRow) {
         onclick: () => exportWav(item) }));
     box.append(el('button', { class: 'btn', type: 'button', text: '+ Playlist', onclick: () => addToPlaylist(fileId) }));
   } else if (catalogueRow && catalogueRow.artist_agent !== state.agent) {
+    if (offer) box.append(rentalControl(catalogueRow, offer, item));
+    if (item?.rental_note && item.track_key === catalogueRow.key) {
+      if (!offer) box.append(el('span', { text: 'Rental pending. Check the artist page for payment details.' }));
+      return box;
+    }
     const request = async kind => {
       const r = await act('/api/access/request', { track_key: catalogueRow.key, kind });
       if (r) toast(r.queued ? 'The artist is offline. Your private request will be delivered automatically when they are back (up to 7 days, while this app runs).' : 'Private request sent to the artist', 'info');
@@ -170,7 +175,7 @@ function trackActions(fileId, catalogueRow) {
   return box;
 }
 
-function trackRow(t, fileId, catalogueRow) {
+function trackRow(t, fileId, catalogueRow, offer) {
   const item = libraryById.get(fileId);
   const active = state.player && state.player.track_key === fileId;
   return el('div', { class: `row${active ? ' active' : ''}` },
@@ -180,7 +185,7 @@ function trackRow(t, fileId, catalogueRow) {
           onclick: e => { e.preventDefault(); show('artist', t.artist_agent); } }) : (t.artist_name || 'Unknown artist')))),
     el('div', { class: 'album' }, accessBadge(item)),
     el('div', { class: 'dur muted', text: fmt(t.duration_ms) }),
-    trackActions(fileId, catalogueRow));
+    trackActions(fileId, catalogueRow, offer));
 }
 
 function list(rows, empty) {
@@ -552,6 +557,51 @@ function playlistSection(playlist) {
 // ---- views -----------------------------------------------------------
 // Only recognise a single, standalone Sandbox pay URL. Never forward arbitrary
 // profile URLs, amounts, memos or Music identity data to Unyt.
+// The profile sets one rate for all tracks. The private note snapshots the
+// terms. Only the random reference goes into the external payment memo.
+function rentalOffer(bio, tip) {
+  if (!tip) return null;
+  const lines = bio.split(/\r?\n/).filter(s => s.startsWith('Unyt rental'));
+  if (lines.length !== 1) return null;
+  const match = /^Unyt rental 24h: ((?:0|[1-9]\d{0,7})(?:\.\d{1,6})? [A-Za-z][A-Za-z0-9]{0,11})$/.exec(lines[0]);
+  if (!match || Number(match[1].split(' ')[0]) <= 0) return null;
+  return { ...tip, amount: match[1] };
+}
+
+function rentalControl(track, offer, item) {
+  const terms = `Rental 24h ${offer.amount} ${offer.network} ${offer.recipient} `;
+  const note = item?.rental_note;
+  if (note) {
+    const id = note.slice(terms.length);
+    if (item.track_key !== track.key || !note.startsWith(terms) || !/^[a-f0-9]{32}$/.test(id))
+      return el('span', { text: 'Rental terms changed. Check with the artist before paying.' });
+    const memo = 'Rental ' + id;
+    return el('details', {},
+      el('summary', { text: 'Review rental · ' + offer.amount }),
+      el('p', { text: item.request_queued ? 'Request queued. Wait for the artist to confirm receipt before paying.' :
+        'Check your Unyt history first. Only pay once. The artist verifies payment manually.' }),
+      el('p', { class: 'mono', text: memo }),
+      el('p', { class: 'mono', text: 'Recipient ' + offer.recipient }),
+      el('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
+        href: offer.href + '&amount=' + encodeURIComponent(offer.amount) + '&memo=' + encodeURIComponent(memo),
+        text: 'Open Unyt Sandbox' }));
+  }
+  const button = el('button', { class: 'btn', type: 'button', text: 'Rent 24 h · ' + offer.amount,
+    onclick: async () => {
+      if (!confirm(`Request 24 hours of streaming for “${track.title}” at ${offer.amount} in Unyt Sandbox? The artist must verify payment and grant access. Time starts at grant issuance. No offline licence. This step sends only a private request.`)) return;
+      button.disabled = true;
+      try {
+        const id = crypto.randomUUID().replaceAll('-', '');
+        const result = await act('/api/access/request', { track_key: track.key, kind: 'stream', note: terms + id });
+        if (result) {
+          toast('Rental requested. Review the payment on this artist page.', 'info');
+          await render();
+        }
+      } finally { button.disabled = false; }
+    } });
+  return button;
+}
+
 function sandboxTip(biography) {
   const lines = (biography || '').split(/\r?\n/);
   const candidates = lines.filter(line => line.startsWith('https://link.unyt.dev/'));
@@ -586,6 +636,7 @@ const views = {
   async artist(agent) {
     const { profile, albums, tracks } = await api('/api/catalogue/artist', { agent });
     const tip = profile && sandboxTip(profile.biography);
+    const offer = rentalOffer(profile?.biography, tip);
     const out = [el('h1', { text: profile ? profile.display_name : 'Artist' }),
       el('p', { class: 'sub', text: tip ? tip.biography : profile ? profile.biography : '' }), el('p', { class: 'mono muted', text: agent })];
     if (tip) {
@@ -600,10 +651,10 @@ const views = {
     for (const album of albums) {
       out.push(el('h2', { text: `${album.title}${album.release_date ? ' · ' + album.release_date : ''}` }));
       out.push(list(tracks.filter(t => t.album_id === album.album_id).sort((a, b) => a.track_number - b.track_number)
-        .map(t => trackRow(t, t.file_id, t)), 'No tracks on this album yet.'));
+        .map(t => trackRow(t, t.file_id, t, offer)), 'No tracks on this album yet.'));
     }
     const singles = tracks.filter(t => !t.album_id || !albums.some(a => a.album_id === t.album_id));
-    out.push(el('h2', { text: 'Tracks' }), list(singles.map(t => trackRow(t, t.file_id, t)), 'No other tracks.'));
+    out.push(el('h2', { text: 'Tracks' }), list(singles.map(t => trackRow(t, t.file_id, t, offer)), 'No other tracks.'));
     return out;
   },
   async library() {
@@ -653,7 +704,8 @@ const views = {
       el('details', {},
         el('summary', { text: 'Enable Unyt Sandbox tips (optional)' }),
         el('p', { text: 'Add this link on its own line in your public biography. Replace NETWORK with your Sandbox DNA hash (uhC0k…) and RECIPIENT with your Unyt agent key (uhCAk…). Both become public.' }),
-        el('code', { text: 'https://link.unyt.dev/NETWORK/pay?to=RECIPIENT' })),
+        el('code', { text: 'https://link.unyt.dev/NETWORK/pay?to=RECIPIENT' }),
+        el('p', { text: 'To offer 24-hour rentals on every track, add another line such as “Unyt rental 24h: 2 HF”. Use a unit and precision supported by your network. Check each payment manually in Sandbox.' })),
       el('button', { class: 'btn', type: 'submit', text: 'Save profile' }));
 
     // The Holochain album record is public; its optional local cover is not
@@ -712,7 +764,7 @@ const views = {
         el('div', { class: 'muted', text: r.note || '' }),
         r.granted ? el('span', { class: 'badge ok', text: 'Granted' }) : el('div', { class: 'actions' },
           el('button', { class: 'btn', type: 'button', text: 'Grant 24 h streaming', onclick: () => approve(r, 'stream') }),
-          el('button', { class: 'btn primary', type: 'button', text: 'Grant licence', onclick: () => approve(r, 'perpetual-personal') })))),
+          r.note?.startsWith('Rental 24h ') ? null : el('button', { class: 'btn primary', type: 'button', text: 'Grant licence', onclick: () => approve(r, 'perpetual-personal') })))),
       'No requests yet.')];
   },
   async settings() {
@@ -749,6 +801,13 @@ const views = {
 };
 
 async function approve(request, kind) {
+  if (request.note?.startsWith('Rental 24h ')) {
+    if (kind !== 'stream') return toast('Rentals only allow streaming.');
+    const reference = request.note.split(' ').at(-1);
+    if (!/^[a-f0-9]{32}$/.test(reference)) return toast('Invalid rental reference.');
+    if (!confirm('Verify a settled Sandbox payment in your own account. Match the network, recipient, published rate and memo “Rental ' +
+      reference + '”. Check it has never been used. The listener supplied this note. Grant 24 hours of streaming?')) return;
+  }
   const r = await act('/api/artist/grant', { request_hash: request.request_hash, kind });
   if (r) toast(r.queued ? 'Signed. The listener is offline; it will be delivered automatically when they are back.' : 'Delivered privately to the listener', 'info');
   render();
