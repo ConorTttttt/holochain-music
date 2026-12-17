@@ -62,6 +62,6 @@ sed -e "s/@VERSION@/$version/" -e "s/@SIZE@/$size/" "$repo/packaging/debian/cont
 find "$root" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 mkdir -p "$out"
 deb="$out/holochain-music_${version}_amd64.deb"
-fakeroot dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
+dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
 cp "$stage/SHA256SUMS" "$out/holochain-music_${version}_contents.sha256"
 sha256sum "$deb"
