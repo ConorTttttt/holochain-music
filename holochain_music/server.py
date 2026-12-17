@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from .app import AppError, MusicApp, USER_ERRORS
 from .artwork import ALBUM_ID, ArtworkError
 from .react_assets import react_static
+from .earnings import dashboard
 
 MAX_BODY = 16 * 1024
 UI = Path(__file__).with_name("ui")
@@ -77,10 +78,10 @@ def routes(app: MusicApp) -> dict:
                                  track_number=tn, rights_basis=d.get("rights_basis", "original_owner"))
 
     def settings(d):
-        allowed = {"bootstrap_url", "relay_url", "allow_lan", "host_enabled", "host_advertise_ip",
+        allowed = {"show_artist_studio", "bootstrap_url", "relay_url", "allow_lan", "host_enabled", "host_advertise_ip",
                    "audio_backend", "run_local_bootstrap", "host_bind"}
         _keys(d, set(), allowed)
-        return {"settings": app.save_settings(**d), "restart_required": True}
+        return {"settings": app.save_settings(**d), "restart_required": bool(set(d) - {"show_artist_studio"})}
 
     def noargs(fn):
         def wrapped(d):
@@ -102,7 +103,8 @@ def routes(app: MusicApp) -> dict:
 
     return {
         ("GET", "/api/state"): lambda _: {"player": p.status(), "queue": app.queue, "online": app.online,
-                                          "status": app.status_message, "agent": app.agent},
+                                          "status": app.status_message, "agent": app.agent,
+                                          "show_artist_studio": getattr(app, "settings", {}).get("show_artist_studio", True)},
         ("GET", "/api/identity"): lambda _: app.identity(),
         ("GET", "/api/library"): lambda _: {"tracks": app.library_view()},
         ("GET", "/api/playlists"): lambda _: {"playlists": app.library.playlists()},
@@ -140,7 +142,12 @@ def routes(app: MusicApp) -> dict:
         ("POST", "/api/artist/albums"): online(noargs(lambda: {"albums": app.artist.my_albums()})),
         ("POST", "/api/artist/publish"): publish,
         ("POST", "/api/artist/tracks"): online(noargs(lambda: {"tracks": app.artist.my_tracks()})),
-        ("POST", "/api/artist/requests"): online(noargs(lambda: {"requests": app.artist.requests()})),
+        ("POST", "/api/artist/earnings"): online(noargs(lambda: dashboard(
+            app.artist, getattr(app, "rental_verifier", None), getattr(app, "rental_error", None)))),
+        ("POST", "/api/artist/requests"): online(noargs(lambda: {
+            "requests": app.artist.requests(),
+            "verification": (app.rental_verifier.status if getattr(app, "rental_verifier", None)
+                             else getattr(app, "rental_error", None))})),
         ("POST", "/api/artist/grant"): online(lambda d: app.artist.grant(
             request_hash=_text(_keys(d, {"request_hash", "kind"})["request_hash"], 80), kind=d["kind"])),
         ("POST", "/api/settings"): settings,

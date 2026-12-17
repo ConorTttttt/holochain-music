@@ -31,6 +31,7 @@ from .keys import KeyStore
 from .library import Library, LibraryError, _atomic_json, file_key
 from .paths import AppPaths
 from .outbox import Outbox
+from .orders import album_token
 from .player import Player, SessionSpec
 from .streaming import Download
 
@@ -42,6 +43,7 @@ DEFAULTS = {
     "bootstrap_poll_max_ms": 30_000,
     "allow_lan": False,
     "host_enabled": True,
+    "show_artist_studio": True,
     "host_bind": "127.0.0.1:0",
     "host_advertise_ip": None,
     "host_max_rate": 8 * 1024 * 1024,
@@ -73,6 +75,8 @@ class MusicApp:
         self.bridge: Bridge | None = None
         self.catalogue: Catalogue | None = None
         self.artist: ArtistService | None = None
+        self.rental_verifier = None
+        self.rental_error = None
         self.host: MoqHost | None = None
         self.downloads: dict[str, Download] = {}
         self.outbox: Outbox | None = None
@@ -123,7 +127,7 @@ class MusicApp:
                 raise AppError("host_bind must look like 0.0.0.0:47100 or 127.0.0.1:47100")
             if key == "audio_device" and (not isinstance(value, str) or not value or len(value) > 128):
                 raise AppError("invalid audio device name")
-            if key in ("allow_lan", "host_enabled", "run_local_bootstrap") and not isinstance(value, bool):
+            if key in ("allow_lan", "host_enabled", "run_local_bootstrap", "show_artist_studio") and not isinstance(value, bool):
                 raise AppError(f"{key} must be true or false")
             if key == "host_max_rate" and (type(value) is not int or not 64 * 1024 <= value <= 1024**3):
                 raise AppError("host rate must be between 64 KiB/s and 1 GiB/s")
@@ -131,8 +135,8 @@ class MusicApp:
                 raise AppError("bootstrap poll interval must be 5000–300000 ms")
             if key == "audio_backend" and value not in available_backends():
                 raise AppError("audio backend must be one of: " + ", ".join(available_backends()))
-            self.settings[key] = value
-        _atomic_json(self.paths.settings_file, self.settings)
+        _atomic_json(self.paths.settings_file, {**self.settings, **changes})
+        self.settings.update(changes)
         return self.settings
 
     # ---- lifecycle ----------------------------------------------------
@@ -194,6 +198,16 @@ class MusicApp:
         self.outbox.start()
         self.artist = ArtistService(bridge=self.bridge, keys=self.keys, host_root=self.paths.host,
                                     deliver=self.outbox.deliver)
+        config = os.environ.get("HOLOCHAIN_MUSIC_UNYT_CONFIG")
+        if config:
+            self.artist.automatic_rentals = True
+            try:
+                from .unyt import RentalVerifier
+                verifier = RentalVerifier(self.artist, config)
+                verifier.worker.start()
+                self.rental_verifier = verifier
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                self.rental_error = "Unyt configuration invalid · automatic rentals paused"
         self.online = True
         self.status_message = "online"
         if self.settings["host_enabled"]:
@@ -226,7 +240,7 @@ class MusicApp:
         finally:
             # A device teardown error must not leave network child processes,
             # download workers, or the instance lock behind during shutdown.
-            for part in (*self.downloads.values(), self.outbox, self.host,
+            for part in (getattr(self, "rental_verifier", None), *self.downloads.values(), self.outbox, self.host,
                          self.bridge, self.conductor, self.bootstrap):
                 if part is not None:
                     try:
@@ -323,7 +337,24 @@ class MusicApp:
             raise AppError("track not found in the catalogue")
         validate_track(record.body, author=artist)
         file_id, digest = record.body["file_id"], record.body["manifest_sha256"]
-        if self.library.meta(file_id) is None:
+        album = []
+        if note.startswith("Album "):
+            aid = record.body["album_id"]
+            album = [t for t in self.catalogue.artist_tracks(artist) if aid and t["album_id"] == aid]
+            ids = sorted(t["file_id"] for t in album)
+            if (kind != "perpetual-personal" or file_id not in ids or len(ids) < 2
+                    or not note.startswith("Album " + album_token(aid, ids) + " ")):
+                raise AppError("album contents changed, reload the artist page")
+            for fid in ids:
+                saved = self.library.meta(fid) or {}
+                if saved.get("grant_kind") == "perpetual-personal" or saved.get("rental_note"):
+                    raise AppError("album contains an owned track or a pending order")
+        existing = self.library.meta(file_id)
+        if existing and existing.get("rental_note") and existing["rental_note"] != note:
+            raise AppError("another payment request is pending for this track")
+        if existing and existing.get("grant_kind") == "perpetual-personal" and note.startswith("Purchase WAV "):
+            raise AppError("you already have a permanent licence")
+        if existing is None:
             profile = self.catalogue.profile(artist)
             self.library.add_pending(file_id, {
                 "track_key": track_key, "track_id": track_id, "title": record.body["title"],
@@ -333,7 +364,23 @@ class MusicApp:
         outcome = self.outbox.deliver("send_access_request", owner=artist, request={
             "file_id": file_id, "manifest_sha256": digest,
             "x25519_public_hex": self.keys.listener_public_hex(), "kind": kind, "note": note[:500]})
-        self.library.update_meta(file_id, requested=kind, requested_at=int(time.time()),
+        for track in album:
+            fid = track["file_id"]
+            if fid == file_id:
+                continue
+            if self.library.meta(fid) is None:
+                self.library.add_pending(fid, dict(track_key=track["key"], title=track["title"],
+                    track_id=track["key"].split(":")[-1], artist_agent=artist, album_id=track["album_id"],
+                    artist_name=track.get("artist_name"), duration_ms=track["duration_ms"],
+                    listener_agent=self.agent))
+            self.library.update_meta(fid, rental_note=note, requested=kind,
+                                     request_queued=bool(outcome.get("queued")))
+        self.library.update_meta(file_id, requested=kind,
+                                 rental_note=note[:500] if (
+                                     (kind == "stream" and note.startswith("Rental 24h ")) or
+                                     (kind == "perpetual-personal" and note.startswith(("Purchase WAV ", "Album ")))
+                                 ) else None,
+                                 requested_at=int(time.time()),
                                  request_queued=bool(outcome.get("queued")))
         return {"requested": True, "file_id": file_id, **outcome}
 
@@ -358,7 +405,7 @@ class MusicApp:
                 playable = False
             out.append({k: m.get(k) for k in ("file_id", "track_key", "title", "artist_name", "artist_agent",
                                               "album_title", "album_id", "duration_ms", "track_number",
-                                              "grant_kind", "requested", "request_queued", "complete")}
+                                              "grant_kind", "requested", "purchase_receipt", "rental_note", "request_queued", "complete")}
                        | {"playable": playable, "grant_expires_at": expires,
                           "offline_ready": bool(m.get("complete")) and m.get("grant_kind") == "perpetual-personal",
                           "download": d.progress() if d else None})

@@ -83,7 +83,9 @@ class PhosphorIconsTest(unittest.TestCase):
         self.assertIn("btn-queue').addEventListener('click', () => show('queue')", self.js)
 
     def test_all_navigation_icons(self):
-        self.assertEqual(self.icons.nav_count, 10)
+        self.assertEqual(self.icons.nav_count, 11)
+        self.assertEqual(self.html.count('data-view="earnings"'), 1)
+        self.assertIn('<span class="nav-label">Earnings</span>', self.html)
 
     def test_bundled_and_palette_independent(self):
         self.assertIn("MIT License", self.html)
