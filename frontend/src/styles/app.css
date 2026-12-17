@@ -568,7 +568,7 @@ summary:focus-visible,
   flex-shrink: 0;
 }
 
-.hm-mobile-settings-btn,
+.hm-icon-btn.hm-mobile-settings-btn,
 .hm-mobile-only-inline {
   display: none;
 }
@@ -3588,7 +3588,7 @@ summary:focus-visible,
     display: none;
   }
 
-  .hm-mobile-settings-btn,
+  .hm-icon-btn.hm-mobile-settings-btn,
   .hm-mobile-only-inline {
     display: inline-flex;
   }
@@ -3613,7 +3613,7 @@ summary:focus-visible,
   }
 
   .hm-main-inner {
-    padding: 16px 14px calc(var(--mobile-nav-h) + var(--mini-player-h) + 40px);
+    padding: 16px 14px calc(var(--mobile-nav-h) + var(--mini-player-h) + 40px + env(safe-area-inset-bottom, 0px));
   }
 
   .hm-page-title {
@@ -3887,3 +3887,42 @@ summary:focus-visible,
 }
 
 .hm-app button[hidden] { display: none; }
+
+.hm-mobile-nav:has(button[hidden]) { grid-template-columns: repeat(4, 1fr); }
+.hm-studio-toggle, .hm-order {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-height: 44px;
+}
+.hm-studio-toggle { font-weight: 600; cursor: pointer; }
+.hm-studio-toggle input { width: 20px; height: 20px; accent-color: var(--accent); }
+.hm-commerce { margin-block: 18px; overflow-wrap: anywhere; }
+.hm-commerce p { margin-block: 10px; color: var(--text-secondary); }
+.hm-commerce summary { cursor: pointer; padding-block: 12px; color: var(--accent); }
+.hm-order { padding-block: 12px; border-top: 1px solid var(--border); }
+.hm-order strong { margin-right: auto; }
+.hm-offer[open] { flex-basis: 100%; }
+.hm-commerce .hm-btn { white-space: normal; min-height: 44px; height: auto; }
+.hm-commerce label { display: block; margin-block: 12px; }
+
+.hm-app:has(.hm-np-overlay) .hm-toast-stack {
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  width: max-content;
+}
+.hm-runtime-notice {
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border-color: var(--border);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hm-panel dd { overflow-wrap: anywhere; }
+.hm-artist-lead-bio, .hm-request-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .hm-topbar { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+  .hm-mobile-nav { height: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px)); }
+  .hm-mini-player { bottom: calc(var(--mobile-nav-h) + 6px + env(safe-area-inset-bottom, 0px)); }
+}

@@ -23,3 +23,9 @@ test('rejects unexpected download states and tolerates extra diagnostics', () =>
   status.state = 'might be complete';
   assert.throws(() => validateNativeResponse('/api/download', status));
 });
+
+test('earnings must contain a journal and pending requests', () => {
+  const journal = { sales: [], pending: [], status: 'Automatic verification is off' };
+  assert.doesNotThrow(() => validateNativeResponse('/api/artist/earnings', journal));
+  assert.throws(() => validateNativeResponse('/api/artist/earnings', { ...journal, sales: [{}] }));
+});

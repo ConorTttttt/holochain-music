@@ -69,7 +69,7 @@ import { LibraryView } from './views/LibraryView';
 import { PlaylistsView } from './views/PlaylistsView';
 import { QueueView } from './views/QueueView';
 import { SearchView } from './views/SearchView';
-import { SettingsView } from './views/SettingsView';
+import { Appearance, SettingsView } from './views/SettingsView';
 
 const APPEARANCE_KEY = 'holochain_music_appearance';
 const VALID_THEMES = new Set<AppearanceMode>([
@@ -95,7 +95,11 @@ export default function App() {
     { view: 'home', arg: null },
   ]);
   const [historyIndex, setHistoryIndex] = useState(0);
-  const currentRoute = historyStack[historyIndex] ?? { view: 'home', arg: null };
+  const [showStudio, setShowStudio] = useState(runtime.kind === 'demo');
+  const studioEnabled = supports('publishing') && showStudio;
+  const route = historyStack[historyIndex];
+  const currentRoute = (!studioEnabled && ['studio', 'publish', 'mytracks', 'requests'].includes(route?.view)
+    ? undefined : route) ?? { view: 'home', arg: null };
 
   // Core backend state
   const [player, setPlayer] = useState<PlayerStatus | null>(null);
@@ -350,6 +354,13 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!studioEnabled || !online) return;
+    void refreshArtistRequests();
+    const timer = setInterval(refreshArtistRequests, 30000);
+    return () => clearInterval(timer);
+  }, [studioEnabled, online, refreshArtistRequests]);
+
   const refreshBrowse = useCallback(async () => {
     setCatalogueLoading(true);
     try {
@@ -419,7 +430,7 @@ export default function App() {
   // Navigation helpers
   const navigateTo = useCallback(
     (view: ViewId, arg: string | null = null) => {
-      if (!supports('publishing') && ['studio', 'publish', 'mytracks', 'requests'].includes(view)) return;
+      if (!studioEnabled && ['studio', 'publish', 'mytracks', 'requests'].includes(view)) return;
       if (!supports('playlists') && view === 'playlists') return;
       setHistoryStack((prev) => {
         const current = prev[historyIndex];
@@ -431,7 +442,7 @@ export default function App() {
       });
       mainRef.current?.scrollTo({ top: 0 });
     },
-    [historyIndex],
+    [historyIndex, studioEnabled],
   );
 
   const goBack = useCallback(() => {
@@ -478,6 +489,7 @@ export default function App() {
         setOnline(state.online);
         setNetworkStatus(state.online ? null : state.status);
         if (state.connection) setBrowserConnection(state.connection);
+        if (runtime.kind === 'native') setShowStudio(state.show_artist_studio ?? true);
         setSelfAgent(state.agent);
         setQueue(state.queue);
         if (!connected || previousAgent.current !== state.agent) {
@@ -1039,6 +1051,7 @@ export default function App() {
     async (changes: Partial<AppSettings>) => {
       try {
         const res = await apiClient.saveSettings(changes);
+        if (typeof res.settings.show_artist_studio === 'boolean') setShowStudio(res.settings.show_artist_studio);
         setIdentity((prev) => (prev ? { ...prev, settings: res.settings } : prev));
         pushToast('Settings saved', 'success');
       } catch (err) {
@@ -1256,6 +1269,7 @@ export default function App() {
           currentView={currentRoute.view}
           currentArg={currentRoute.arg}
           collapsed={sidebarCollapsed}
+          studioEnabled={studioEnabled}
           pendingRequestCount={pendingRequestCount}
           playlists={playlists}
           onToggleCollapsed={() => setSidebarCollapsed((c) => !c)}
@@ -1329,7 +1343,7 @@ export default function App() {
                   onOpenArtist={openArtist}
                   onOpenAlbum={openAlbum}
                   onGoLibrary={() => navigateTo('library', null)}
-                  onGoPublish={() => navigateTo('studio', null)}
+                  onGoPublish={studioEnabled ? () => navigateTo('studio', null) : undefined}
                   onSyncGrants={handleSyncGrants}
                 />
               )}
@@ -1382,12 +1396,14 @@ export default function App() {
                   artists={artists}
                   loading={artistsLoading}
                   onSelectArtist={openArtist}
-                  onGoPublish={() => navigateTo('studio', null)}
+                  onGoPublish={studioEnabled ? () => navigateTo('studio', null) : undefined}
                 />
               )}
 
               {currentRoute.view === 'artist' && currentRoute.arg && (
                 <ArtistDetailView
+                  refresh={refreshLibrary}
+                  canOrder={online && !connectionError && !libraryLoading}
                   agent={currentRoute.arg}
                   detail={artistDetail}
                   loading={artistDetailLoading}
@@ -1515,8 +1531,10 @@ export default function App() {
 
               {currentRoute.view === 'settings' && runtime.kind === 'browser' && (
                 <section className="hm-panel">
+                  <Appearance appearance={appearance} onChangeAppearance={setAppearance} />
                   <h1 className="hm-page-title">Browser identity and network</h1>
-                  <p role="status" data-connection-phase={browserConnection?.phase}>{networkStatus || 'Connected'}</p>
+                  <p>Listener mode · Studio, Unyt checkout, playlists and offline downloads require the desktop app.</p>
+                  <p role="status" data-connection-phase={browserConnection?.phase}>{online ? 'Connected' : connectionError || networkStatus || 'Not connected'}</p>
                   <dl>
                     <dt>Browser agent</dt><dd data-browser-agent={selfAgent}>{selfAgent || 'Awaiting identity'}</dd>
                     {Object.entries(browserConnection?.dnas ?? {}).map(([role, dna]) => (
@@ -1528,6 +1546,7 @@ export default function App() {
               )}
               {currentRoute.view === 'settings' && runtime.kind !== 'browser' && (
                 <SettingsView
+                  studioEnabled={studioEnabled}
                   identity={identity}
                   appearance={appearance}
                   onChangeAppearance={setAppearance}
@@ -1585,6 +1604,7 @@ export default function App() {
 
         <MobileBottomNav
           currentView={currentRoute.view}
+          studioEnabled={studioEnabled}
           pendingRequestCount={pendingRequestCount}
           onNavigate={(view, arg = null) => navigateTo(view, arg)}
         />

@@ -6,7 +6,14 @@ import type {
   PlayerStatus, Playlist, PublishTrackResult,
 } from '../types/api';
 
+export interface Earnings {
+  status: string;
+  pending: { product: string; title: string }[];
+  sales: { product: string; title: string; price: string; symbol: string; state: string; settled: number }[];
+}
+
 export interface RuntimeService {
+  getEarnings?(): Promise<Earnings>;
   getState(): Promise<AppStateResponse>;
   getIdentity(): Promise<IdentityResponse>;
   connect?(): Promise<void>;

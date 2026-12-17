@@ -38,14 +38,16 @@ const track = {
 };
 const catalogue = shape({ ...track, key: trackRef, track_id: trackId, track_number: count });
 const library = shape({
-  ...track, track_key: trackRef, track_number: optional(count), grant_kind: nullable(kind),
+  ...track, rental_note: optional(text),
+  purchase_receipt: optional(shape({ product: text, price: text, unit: text, reference: text })),
+  track_key: trackRef, track_number: optional(count), grant_kind: nullable(kind),
   requested: nullable(kind), request_queued: optional(bool), complete: optional(bool),
   playable: bool, offline_ready: bool, grant_expires_at: nullable(count), download: nullable(download),
 });
 const artist = shape({ agent: text, display_name: text, biography: text });
 const album = shape({ album_id: trackId, title: text, release_date: optional(text), local_artwork: optional(bool) });
 const settings = shape({
-  bootstrap_url: text, relay_url: text, run_local_bootstrap: bool, allow_lan: bool,
+  show_artist_studio: optional(bool), bootstrap_url: text, relay_url: text, run_local_bootstrap: bool, allow_lan: bool,
   host_enabled: bool, host_bind: text, host_advertise_ip: nullable(text), audio_backend: text,
   audio_device: optional(text),
 });
@@ -55,7 +57,7 @@ const playlists = shape({ playlists: array(shape({
 })) });
 const catalogueRows = shape({ tracks: array(catalogue) });
 const endpoints: Record<string, Guard> = {
-  '/api/state': shape({ ...connection, player, queue }),
+  '/api/state': shape({ ...connection, show_artist_studio: optional(bool), player, queue }),
   '/api/identity': shape({ ...connection, listener_x25519: fileId, artist_ed25519: fileId,
     host: nullable(shape({ url: text, fingerprint: fileId })), settings }),
   '/api/catalogue/browse': catalogueRows,
@@ -81,6 +83,10 @@ const endpoints: Record<string, Guard> = {
     duration_ms: count, track_number: count, published_at: count,
   })) }),
   '/api/artist/profile': shape({ action_hash: text }),
+  '/api/artist/earnings': shape({
+    status: text, pending: array(shape({ product: text, title: text })),
+    sales: array(shape({ product: text, title: text, price: text, symbol: text, state: text, settled: count })),
+  }),
   '/api/artist/requests': shape({ requests: array(shape({
     request_hash: text, listener_agent: text, file_id: fileId, kind, track_title: text,
     note: text, granted: bool, received_at: count,

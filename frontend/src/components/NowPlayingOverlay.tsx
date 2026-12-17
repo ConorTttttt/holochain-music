@@ -203,6 +203,7 @@ export function NowPlayingOverlay({
                   type="button"
                   className="hm-icon-btn"
                   onClick={() => onOpenAddToPlaylist(currentTrack)}
+                  hidden={!supports("playlists")}
                   aria-label="Add to playlist"
                   title="Add to playlist"
                 >

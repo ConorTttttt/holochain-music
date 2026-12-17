@@ -1,9 +1,11 @@
+import { runtime } from '../api/capabilities';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, Power, Save } from 'lucide-react';
 import type { AppearanceMode, AppSettings, IdentityResponse } from '../types/api';
 import { truncateAgentKey } from '../utils/musicLogic';
 
 interface SettingsViewProps {
+  studioEnabled: boolean;
   identity: IdentityResponse | null;
   appearance: AppearanceMode;
   onChangeAppearance: (mode: AppearanceMode) => void;
@@ -13,6 +15,7 @@ interface SettingsViewProps {
 }
 
 export function SettingsView({
+  studioEnabled,
   identity,
   appearance,
   onChangeAppearance,
@@ -20,6 +23,7 @@ export function SettingsView({
   onCopyText,
   onRequestShutdown,
 }: SettingsViewProps) {
+  const [savingStudio, setSavingStudio] = useState(false);
   const [bootstrapUrl, setBootstrapUrl] = useState('http://127.0.0.1:47011');
   const [relayUrl, setRelayUrl] = useState('http://127.0.0.1:47011');
   const [runLocalBootstrap, setRunLocalBootstrap] = useState(true);
@@ -91,26 +95,19 @@ export function SettingsView({
 
       <div className="hm-settings-grid">
         <div className="hm-settings-col">
-          <div className="hm-panel">
-            <h2 className="hm-section-heading mb-3">Appearance</h2>
-            <div className="hm-field">
-              <label htmlFor="hm-appearance-select" className="hm-label">
-                Theme
-              </label>
-              <select
-                id="hm-appearance-select"
-                className="hm-select"
-                value={appearance}
-                onChange={(e) => onChangeAppearance(e.target.value as AppearanceMode)}
-              >
-                <option value="ocean-dark">Obsidian Cyan (Default)</option>
-                <option value="obsidian">Studio Emerald</option>
-                <option value="amethyst-night">Amethyst Night</option>
-                <option value="daylight">Daylight</option>
-              </select>
-            </div>
-          </div>
-
+          <Appearance appearance={appearance} onChangeAppearance={onChangeAppearance} />
+          {runtime.kind === 'native' && <div className="hm-panel">
+            <label className="hm-studio-toggle">
+              <input type="checkbox" checked={studioEnabled} disabled={!identity || savingStudio}
+                onChange={async e => {
+                  setSavingStudio(true);
+                  try { await onSaveSettings({ show_artist_studio: e.target.checked }); }
+                  finally { setSavingStudio(false); }
+                }} />
+              Show Artist Studio
+            </label>
+            <p className="hm-page-subtitle">Show publishing, requests and earnings. Hiding them keeps your identity, releases and permissions intact.</p>
+          </div>}
           <div className="hm-panel">
             <h2 className="hm-section-heading mb-3">Your Identity</h2>
             <p className="hm-meta-line mb-3">
@@ -322,5 +319,29 @@ export function SettingsView({
         </div>
       </div>
     </section>
+  );
+}
+
+export function Appearance({ appearance, onChangeAppearance }: Pick<SettingsViewProps, 'appearance' | 'onChangeAppearance'>) {
+  return (
+    <div className="hm-panel">
+            <h2 className="hm-section-heading mb-3">Appearance</h2>
+            <div className="hm-field">
+              <label htmlFor="hm-appearance-select" className="hm-label">
+                Theme
+              </label>
+              <select
+                id="hm-appearance-select"
+                className="hm-select"
+                value={appearance}
+                onChange={(e) => onChangeAppearance(e.target.value as AppearanceMode)}
+              >
+                <option value="ocean-dark">Obsidian Cyan (Default)</option>
+                <option value="obsidian">Studio Emerald</option>
+                <option value="amethyst-night">Amethyst Night</option>
+                <option value="daylight">Daylight</option>
+              </select>
+            </div>
+          </div>
   );
 }

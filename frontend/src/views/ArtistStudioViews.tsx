@@ -1,3 +1,6 @@
+import { splitProfile } from '../utils/offers';
+import { EarningsPanel } from '../components/Commerce';
+import { apiClient } from '../api/apiClient';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Check,
@@ -19,7 +22,7 @@ import type {
 import { formatDurationMs, truncateAgentKey } from '../utils/musicLogic';
 import { Artwork } from '../components/Artwork';
 
-type StudioTab = 'publish' | 'requests' | 'releases' | 'profile';
+type StudioTab = 'earnings' | 'publish' | 'requests' | 'releases' | 'profile';
 
 interface ArtistStudioWorkspaceProps {
   initialTab?: StudioTab;
@@ -65,7 +68,7 @@ export function ArtistStudioWorkspace({
 
   // Artist Profile state
   const [displayName, setDisplayName] = useState(selfProfile?.display_name ?? '');
-  const [biography, setBiography] = useState(selfProfile?.biography ?? '');
+  const [biography, setBiography] = useState(splitProfile(selfProfile?.biography ?? '').text);
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Step 1: Album selection or creation
@@ -93,19 +96,23 @@ export function ArtistStudioWorkspace({
   useEffect(() => {
     if (selfProfile) {
       setDisplayName(selfProfile.display_name);
-      setBiography(selfProfile.biography);
+      setBiography(splitProfile(selfProfile.biography).text);
     }
   }, [selfProfile]);
 
   const pendingRequests = requests.filter((r) => !r.granted);
   const selectedAlbum = albums.find((a) => a.album_id === selectedAlbumId) ?? null;
 
+  const paymentTerms = splitProfile(selfProfile?.biography ?? '').terms;
+  const fullBio = [biography.trim(), paymentTerms].filter(Boolean).join('\n');
+  const invalidBio = fullBio.length > 2048 || !!splitProfile(biography.trim()).terms;
+
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
-    if (!displayName.trim()) return;
+    if (!displayName.trim() || invalidBio) return;
     setSavingProfile(true);
     try {
-      await onSaveProfile(displayName.trim(), biography.trim());
+      await onSaveProfile(displayName.trim(), fullBio);
     } finally {
       setSavingProfile(false);
     }
@@ -219,6 +226,9 @@ export function ArtistStudioWorkspace({
 
       {/* Studio Sub-Navigation */}
       <div className="hm-pill-tabs" role="tablist" aria-label="Artist Studio sections">
+        {apiClient.getEarnings && <button type="button" role="tab" aria-selected={activeTab === 'earnings'}
+          className={activeTab === 'earnings' ? 'hm-pill-tab is-active' : 'hm-pill-tab'}
+          onClick={() => setActiveTab('earnings')}>Earnings</button>}
         <button
           type="button"
           role="tab"
@@ -264,6 +274,7 @@ export function ArtistStudioWorkspace({
       )}
 
       {/* TAB 1: GUIDED MULTI-STEP PUBLISH FLOW */}
+      {activeTab === 'earnings' && online && <EarningsPanel />}
       {activeTab === 'publish' && (
         <div className="hm-panel hm-publish-wizard">
           <div className="hm-wizard-steps" role="tablist" aria-label="Publish steps">
@@ -550,6 +561,8 @@ export function ArtistStudioWorkspace({
                         <Check size={14} aria-hidden="true" />
                         <span>Access approved</span>
                       </span>
+                    ) : /^(Rental 24h|Purchase WAV|Album) /.test(req.note) ? (
+                      <p>Payment request · use automatic verification or review settlement in classic desktop before granting access.</p>
                     ) : (
                       <>
                         <button
@@ -665,6 +678,8 @@ export function ArtistStudioWorkspace({
               <label htmlFor="hm-artist-bio" className="hm-label">
                 Biography
               </label>
+              <p>Manage Unyt prices and payment destination in classic desktop. Existing terms are retained.</p>
+              {invalidBio && <p role="alert">Remove payment lines or shorten your biography to fit the 2,048-character profile.</p>}
               <textarea
                 id="hm-artist-bio"
                 className="hm-textarea"
@@ -679,7 +694,7 @@ export function ArtistStudioWorkspace({
               <button
                 type="submit"
                 className="hm-btn is-primary"
-                disabled={!online || savingProfile}
+                disabled={!online || savingProfile || invalidBio}
               >
                 {savingProfile ? 'Saving…' : 'Save Artist Profile'}
               </button>
