@@ -3926,3 +3926,9 @@ summary:focus-visible,
   .hm-mobile-nav { height: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px)); }
   .hm-mini-player { bottom: calc(var(--mobile-nav-h) + 6px + env(safe-area-inset-bottom, 0px)); }
 }
+.hm-browser-identity { min-width: 0; display: grid; gap: 16px; justify-items: start; }
+.hm-browser-identity p, .hm-browser-identity dl { color: var(--text-secondary); }
+.hm-browser-identity dt { color: var(--text-primary); font-weight: 600; }
+.hm-browser-identity dd { margin: 4px 0; }
+.hm-browser-identity [role='status'] { color: var(--accent); }
+.hm-settings-page > h1 { margin-bottom: 20px; }

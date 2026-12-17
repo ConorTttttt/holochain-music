@@ -534,8 +534,8 @@ export default function App() {
     refreshArtists, refreshPlaylists, refreshHistory, refreshStorage, refreshIdentity]);
 
   const connectBrowser = useCallback(() => {
-    void apiClient.connect?.().catch(error => pushToast(error.message, 'error'));
-  }, [pushToast]);
+    void apiClient.connect?.().catch(error => setConnectionError(error.message));
+  }, []);
 
   useEffect(() => {
     if (runtime.kind === 'browser') connectBrowser();
@@ -1299,9 +1299,9 @@ export default function App() {
 
           <main id="hm-main-content" ref={mainRef} className="hm-main" tabIndex={-1}>
             {runtime.kind === 'demo' && <p className="hm-runtime-notice" role="status">Demonstration · sample music and identities</p>}
-            {connectionError && <p className="hm-runtime-notice" role="alert">{connectionError}</p>}
-            {!connectionError && networkStatus && <p className="hm-runtime-notice" role="status">{networkStatus}</p>}
-            {runtime.kind === 'browser' && !online &&
+            {connectionError && !(runtime.kind === 'browser' && currentRoute.view === 'settings') && <p className="hm-runtime-notice" role="alert">{connectionError}</p>}
+            {!connectionError && networkStatus && !(runtime.kind === 'browser' && currentRoute.view === 'settings') && <p className="hm-runtime-notice" role="status">{networkStatus}</p>}
+            {runtime.kind === 'browser' && currentRoute.view !== 'settings' && !online &&
               <button type="button" className="hm-btn" onClick={connectBrowser}>Connect browser</button>}
             <div className="hm-main-inner">
               {currentRoute.view === 'home' && (
@@ -1530,19 +1530,24 @@ export default function App() {
               )}
 
               {currentRoute.view === 'settings' && runtime.kind === 'browser' && (
-                <section className="hm-panel">
-                  <Appearance appearance={appearance} onChangeAppearance={setAppearance} />
-                  <h1 className="hm-page-title">Browser identity and network</h1>
-                  <p>Listener mode · Studio, Unyt checkout, playlists and offline downloads require the desktop app.</p>
-                  <p role="status" data-connection-phase={browserConnection?.phase}>{online ? 'Connected' : connectionError || networkStatus || 'Not connected'}</p>
-                  <dl>
-                    <dt>Browser agent</dt><dd data-browser-agent={selfAgent}>{selfAgent || 'Awaiting identity'}</dd>
-                    {Object.entries(browserConnection?.dnas ?? {}).map(([role, dna]) => (
-                      <div key={role}><dt>{role}</dt><dd data-dna-role={role}>{dna}</dd></div>
-                    ))}
-                  </dl>
-                  <button type="button" className="hm-btn" onClick={connectBrowser}>Reconnect browser</button>
-                </section>
+                <div className="hm-settings-page">
+                  <h1 className="hm-page-title">Settings</h1>
+                  <div className="hm-settings-grid">
+                    <Appearance appearance={appearance} onChangeAppearance={setAppearance} />
+                    <section className="hm-panel hm-browser-identity">
+                      <h2 className="hm-section-heading">Browser identity and network</h2>
+                      <p>Listener mode · Studio, Unyt checkout, playlists and offline downloads require the desktop app.</p>
+                      <p role="status" data-connection-phase={browserConnection?.phase}>{online ? 'Connected' : connectionError || networkStatus || 'Not connected'}</p>
+                      <dl>
+                        <dt>Browser agent</dt><dd data-browser-agent={selfAgent}>{selfAgent || 'Awaiting identity'}</dd>
+                        {Object.entries(browserConnection?.dnas ?? {}).map(([role, dna]) => (
+                          <div key={role}><dt>{role}</dt><dd data-dna-role={role}>{dna}</dd></div>
+                        ))}
+                      </dl>
+                      <button type="button" className="hm-btn" onClick={connectBrowser}>Reconnect browser</button>
+                    </section>
+                  </div>
+                </div>
               )}
               {currentRoute.view === 'settings' && runtime.kind !== 'browser' && (
                 <SettingsView

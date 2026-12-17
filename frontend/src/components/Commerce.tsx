@@ -104,9 +104,9 @@ export function ArtistOffers({ bio, tracks, library, refresh }: {
         {item?.grant_kind === 'perpetual-personal' ? 'Permanent licence' :
           note?.startsWith('Album ') ? 'Album request pending' : <>
             {buy && (!note || note.startsWith('Purchase WAV ')) &&
-              <Checkout key={'buy' + note} {...props} buy amount={buy} />}
+              <Checkout key={'buy' + buy} {...props} buy amount={buy} />}
             {offer.rent && !item?.playable && (!note || note.startsWith('Rental 24h ')) &&
-              <Checkout key={'rent' + note} {...props} buy={false} amount={offer.rent} />}
+              <Checkout key={'rent' + offer.rent} {...props} buy={false} amount={offer.rent} />}
             {note && <span>Request pending · check the original terms before paying</span>}
           </>}
       </div>;
