@@ -341,6 +341,9 @@ export function createNativeAdapter(mockBackend: MockBackend | null) {
         ? Promise.resolve(mockBackend.myTracks())
         : liveRequest<{ tracks: ArtistTrackRelease[] }>('/api/artist/tracks', {}),
 
+    ...(!mockBackend && {
+      getEarnings: () => liveRequest<import('./services').Earnings>('/api/artist/earnings', {}),
+    }),
     getArtistRequests: (): Promise<{ requests: AccessRequestItem[] }> =>
       mockBackend
         ? Promise.resolve(mockBackend.artistIncomingRequests())

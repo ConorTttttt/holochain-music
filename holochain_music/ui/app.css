@@ -321,3 +321,54 @@ a { color: var(--accent); }
   .offline-storage-metrics { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .offline-storage-metrics dd { text-align: left; margin-bottom: 9px; }
 }
+
+.payment-panel, .checkout { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; min-width: 0; }
+.payment-panel, .payment-fields, .checkout-body { display: grid; gap: 14px; }
+.payment-panel [hidden] { display: none; }
+.payment-panel p, .checkout p, .checkout h2 { margin: 0; overflow-wrap: anywhere; }
+.payment-heading, .payment-total { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.payment-heading { font-weight: 600; }
+.payment-heading small { color: var(--accent); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.payment-rate { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.payment-panel :is(input, select, label) { width: 100%; min-width: 0; box-sizing: border-box; }
+.payment-total { padding: 14px; border-radius: 10px; background: var(--panel-2); }
+.payment-total strong { color: var(--accent); font-size: 20px; overflow-wrap: anywhere; }
+.checkout { width: min(430px, calc(100vw - 32px)); box-sizing: border-box; max-height: 90dvh; }
+.checkout::backdrop { background: rgb(0 0 0 / .65); }
+.checkout .btn { text-align: center; text-decoration: none; padding: 11px 16px; }
+.checkout summary, .payment-panel summary { cursor: pointer; color: var(--accent); }
+.checkout .mono, .payment-panel .mono { display: block; margin-top: 6px; }
+.checkout .payment-heading .btn { padding: 4px 10px; }
+.payment-panel .muted, .checkout .muted { line-height: 1.5; }
+.payment-panel .payment-error { color: var(--text); font-weight: 600; }
+.payment-panel .actions { justify-content: flex-start; }
+.payment-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Artist earnings */
+.earnings, .earn-body, .earn-grid, .earn-charts, .earn-ranks { display: grid; min-width: 0; gap: 16px; }
+.earn-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.earn-tools select { min-width: 0; max-width: 100%; }
+.earn-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.earn-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr)); }
+.earn-metric { display: grid; gap: 6px; padding: 20px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); }
+.earn-metric:first-child { background: linear-gradient(130deg, var(--panel-2), var(--panel)); border-color: var(--accent); }
+.earn-metric:first-child strong { color: var(--accent); }
+.earn-metric strong { font-size: clamp(22px, 2.4vw, 34px); letter-spacing: -.04em; }
+.earnings { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.earnings h2 { margin: 0; font-size: 17px; }
+.earnings .payment-panel { align-content: start; }
+.earnings input, .earn-bar progress { width: 100%; accent-color: var(--accent); }
+.earn-bar progress { height: 9px; }
+.earn-ranks { max-height: 310px; overflow-y: auto; padding-right: 6px; }
+.earn-sale { border-top: 1px solid var(--line); padding-top: 12px; }
+.earn-sale summary strong { float: right; color: var(--text); margin-left: 8px; }
+.earn-sale p { clear: both; padding-top: 8px; font-size: 13px; }
+
+#studio-nav[hidden] { display: none; }
+.studio-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-weight: 600; cursor: pointer; }
+#studio-toggle { appearance: none; flex: none; width: 46px; height: 26px; margin: 0; border: 1px solid var(--field-border); border-radius: 20px; background: var(--panel-2); cursor: pointer; }
+#studio-toggle::before { content: ""; display: block; margin: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); }
+#studio-toggle:checked { background: var(--accent); }
+#studio-toggle:checked::before { transform: translateX(20px); background: var(--accent-ink); }
+#studio-toggle:disabled { opacity: .6; }
+@media (forced-colors: active) { #studio-toggle { appearance: auto; } }

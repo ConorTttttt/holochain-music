@@ -288,6 +288,7 @@ export function WaveformScrubber({
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={label}
+        title="Illustrative waveform · seek by playback time"
         aria-valuemin={0}
         aria-valuemax={Math.max(0, totalFrames)}
         aria-valuenow={Math.max(0, shownFrame)}

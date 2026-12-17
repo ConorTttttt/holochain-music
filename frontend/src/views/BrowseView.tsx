@@ -1,4 +1,3 @@
-import { supports } from '../api/capabilities';
 import { useMemo, useState } from 'react';
 import { KeyRound, Play, Upload } from 'lucide-react';
 import type {
@@ -36,7 +35,7 @@ interface BrowseViewProps {
   onOpenArtist: (agent: string) => void;
   onOpenAlbum: (albumId: string) => void;
   onGoLibrary: () => void;
-  onGoPublish: () => void;
+  onGoPublish?: () => void;
   onSyncGrants: () => void;
 }
 
@@ -115,10 +114,10 @@ export function BrowseView({
         <div className="hm-empty">
           <p className="hm-empty-title">No Releases Yet</p>
           <p className="hm-empty-body">
-            Check for access updates or publish your own lossless release from Artist Studio.
+            {onGoPublish ? 'Check for access updates or publish your own lossless release from Artist Studio.' : 'Check for access updates or reconnect to discover music.'}
           </p>
           <div className="hm-empty-actions">
-            <button type="button" className="hm-btn is-primary" onClick={onGoPublish} hidden={!supports('publishing')}>
+            <button type="button" className="hm-btn is-primary" onClick={onGoPublish} hidden={!onGoPublish}>
               <Upload size={14} aria-hidden="true" />
               <span>Publish a release</span>
             </button>

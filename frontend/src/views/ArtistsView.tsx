@@ -1,4 +1,5 @@
-import { supports } from '../api/capabilities';
+import { splitProfile } from '../utils/offers';
+import { ArtistOffers } from '../components/Commerce';
 import { useState } from 'react';
 import { Check, ChevronRight, Copy, KeyRound, Play, Upload } from 'lucide-react';
 import type {
@@ -23,7 +24,7 @@ interface ArtistsGridViewProps {
   artists: ArtistSummary[];
   loading: boolean;
   onSelectArtist: (agent: string) => void;
-  onGoPublish: () => void;
+  onGoPublish?: () => void;
 }
 
 export function ArtistsGridView({
@@ -50,10 +51,10 @@ export function ArtistsGridView({
         <div className="hm-empty">
           <p className="hm-empty-title">No Artists Yet</p>
           <p className="hm-empty-body">
-            Publish your artist profile and first release from Artist Studio.
+            {onGoPublish ? 'Publish your artist profile and first release from Artist Studio.' : 'Artists will appear here when their profiles are available.'}
           </p>
           <div className="hm-empty-actions">
-            <button type="button" className="hm-btn is-primary" onClick={onGoPublish} hidden={!supports('publishing')}>
+            <button type="button" className="hm-btn is-primary" onClick={onGoPublish} hidden={!onGoPublish}>
               <Upload size={14} aria-hidden="true" />
               <span>Open Artist Studio</span>
             </button>
@@ -94,6 +95,8 @@ export function ArtistsGridView({
 }
 
 interface ArtistDetailViewProps {
+  refresh: () => Promise<void>;
+  canOrder: boolean;
   agent: string;
   detail: ArtistDetailResponse | null;
   loading: boolean;
@@ -113,7 +116,7 @@ interface ArtistDetailViewProps {
 }
 
 export function ArtistDetailView({
-  agent,
+  refresh, canOrder, agent,
   detail,
   loading,
   libraryById,
@@ -179,7 +182,7 @@ export function ArtistDetailView({
           </div>
 
           <h1 className="hm-hero-title">{profile?.display_name || 'Unknown Artist'}</h1>
-          {profile?.biography && <p className="hm-artist-lead-bio">{profile.biography}</p>}
+          {profile?.biography && <p className="hm-artist-lead-bio">{splitProfile(profile.biography).text}</p>}
 
           <div className="hm-identity-pill-row">
             <div className="hm-identity-pill" title={agent}>
@@ -207,6 +210,9 @@ export function ArtistDetailView({
           </div>
         </div>
       </header>
+      {canOrder && selfAgent && selfAgent !== agent && profile?.agent === agent && tracks.every(t => t.artist_agent === agent) &&
+        <ArtistOffers key={agent + profile.biography} bio={profile.biography} tracks={tracks}
+          library={libraryById} refresh={refresh} />}
 
       {/* Featured Release */}
       {featuredAlbum && (

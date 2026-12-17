@@ -1,4 +1,4 @@
-import { supports } from '../api/capabilities';
+import { runtime, supports } from '../api/capabilities';
 import { useMemo, useState } from 'react';
 import {
   Check,
@@ -53,6 +53,7 @@ interface LibraryViewProps {
 const LIBRARY_TABS: Array<{ id: LibraryTab; label: string }> = [
   { id: 'albums', label: 'Albums' },
   { id: 'tracks', label: 'Tracks' },
+  { id: 'purchased', label: 'Purchased' },
   { id: 'artists', label: 'Artists' },
   { id: 'playlists', label: 'Playlists' },
   { id: 'offline', label: 'Offline' },
@@ -87,6 +88,7 @@ export function LibraryView({
 
   const filteredTracks = useMemo(() => {
     const base =
+      activeTab === 'purchased' ? tracks.filter(t => t.grant_kind === 'perpetual-personal' && t.purchase_receipt) :
       activeTab === 'offline' ? tracks.filter((t) => t.offline_ready) : tracks;
     if (!q) return base;
     return base.filter((t) =>
@@ -158,7 +160,7 @@ export function LibraryView({
         <>
           <div className="hm-library-toolbar">
             <div className="hm-pill-tabs" role="tablist" aria-label="Library categories">
-              {LIBRARY_TABS.filter(tab => (tab.id !== 'offline' || supports('offlineDownload')) &&
+              {LIBRARY_TABS.filter(tab => (tab.id !== 'purchased' || runtime.kind === 'native') && (tab.id !== 'offline' || supports('offlineDownload')) &&
                 (tab.id !== 'playlists' || supports('playlists'))).map((tab) => (
                 <button
                   key={tab.id}
@@ -321,8 +323,18 @@ export function LibraryView({
             )
           )}
 
-          {/* TRACKS & OFFLINE TABS */}
-          {(activeTab === 'tracks' || activeTab === 'offline') && (
+          {activeTab === 'purchased' && <div className="hm-panel hm-commerce">
+            <h2 className="hm-section-heading">Artist-confirmed purchases</h2>
+            <p>Album tracks share one total. Check settlement in Unyt history.</p>
+            {filteredTracks.map(t => {
+              const receipt = t.purchase_receipt!;
+              return <details key={t.file_id}>
+                <summary>{t.title} · {receipt.price} {receipt.unit}</summary>
+                <p>Memo · {receipt.product} {receipt.reference}</p>
+              </details>;
+            })}
+          </div>}
+          {(activeTab === 'tracks' || activeTab === 'purchased' || activeTab === 'offline') && (
             filteredTracks.length === 0 ? (
               <div className="hm-empty">
                 <p className="hm-empty-title">

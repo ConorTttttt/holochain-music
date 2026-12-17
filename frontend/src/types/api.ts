@@ -47,6 +47,7 @@ export interface PlayerStatus {
 }
 
 export interface AppStateResponse {
+  show_artist_studio?: boolean;
   player: PlayerStatus;
   queue: string[];
   connection?: { phase: string; dnas: Record<string, string> };
@@ -56,6 +57,7 @@ export interface AppStateResponse {
 }
 
 export interface AppSettings {
+  show_artist_studio?: boolean;
   bootstrap_url: string;
   relay_url: string;
   run_local_bootstrap: boolean;
@@ -87,6 +89,8 @@ export type DownloadProgress =
   | { state: Exclude<DownloadLifecycleState, 'complete'>; available_chunks: number; total_chunks: number };
 
 export interface LibraryTrack {
+  rental_note?: string | null;
+  purchase_receipt?: { product: string; price: string; unit: string; reference: string } | null;
   file_id: string;
   track_key: string;
   title: string;
@@ -227,7 +231,7 @@ export interface RouteEntry {
   arg: string | null;
 }
 
-export type LibraryTab = 'albums' | 'tracks' | 'artists' | 'playlists' | 'offline';
+export type LibraryTab = 'purchased' | 'albums' | 'tracks' | 'artists' | 'playlists' | 'offline';
 
 export type LibraryFilterScope =
   | 'all'

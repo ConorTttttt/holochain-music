@@ -30,3 +30,4 @@ integration/workdir/*.happ
 music-e2e/target-*/
 
 /holochain_music/ui/react/
+/frontend/node_modules/

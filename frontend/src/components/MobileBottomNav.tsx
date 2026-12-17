@@ -1,15 +1,16 @@
-import { supports } from '../api/capabilities';
 import { Compass, Home, Library, Mic2, Search } from 'lucide-react';
 import type { ViewId } from '../types/api';
 
 interface MobileBottomNavProps {
   currentView: ViewId;
+  studioEnabled: boolean;
   pendingRequestCount: number;
   onNavigate: (view: ViewId, arg?: string | null) => void;
 }
 
 export function MobileBottomNav({
   currentView,
+  studioEnabled,
   pendingRequestCount,
   onNavigate,
 }: MobileBottomNavProps) {
@@ -27,8 +28,7 @@ export function MobileBottomNav({
     currentView === 'studio' ||
     currentView === 'publish' ||
     currentView === 'requests' ||
-    currentView === 'mytracks' ||
-    currentView === 'settings';
+    currentView === 'mytracks';
 
   return (
     <nav className="hm-mobile-nav" aria-label="Mobile navigation">
@@ -73,7 +73,7 @@ export function MobileBottomNav({
       </button>
 
       <button
-              hidden={!supports('publishing')}
+              hidden={!studioEnabled}
         type="button"
         className="hm-mobile-nav-item"
         aria-current={isStudio ? 'page' : undefined}

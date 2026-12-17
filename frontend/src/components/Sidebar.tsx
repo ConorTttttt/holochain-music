@@ -22,6 +22,7 @@ interface SidebarProps {
   currentView: ViewId;
   currentArg: string | null;
   collapsed: boolean;
+  studioEnabled: boolean;
   pendingRequestCount: number;
   playlists: Playlist[];
   onToggleCollapsed: () => void;
@@ -33,6 +34,7 @@ export function Sidebar({
   currentView,
   currentArg,
   collapsed,
+  studioEnabled,
   pendingRequestCount,
   playlists,
   onToggleCollapsed,
@@ -218,7 +220,7 @@ export function Sidebar({
 
       <div className="hm-sidebar-footer">
         <button
-              hidden={!supports('publishing')}
+              hidden={!studioEnabled}
           type="button"
           className="hm-nav-item"
           aria-current={isStudioView ? 'page' : undefined}
